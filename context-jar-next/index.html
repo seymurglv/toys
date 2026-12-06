@@ -162,7 +162,7 @@ function layout() {
   cs = (IW * L.kj * s * dpr) / COLS; csy = cs * CY / CELL;
   pile.width = Math.ceil(COLS * cs); pile.height = Math.ceil(ROWS * csy);
   L.mx0 = land ? L.sacks[6] + 36 * L.sackK : 10; L.mx1 = bw - 10;
-  L.sv = L.sacks.map((_, i) => [1 + ((hash(i, 7) & 255) / 255 - .5) * .08, 1 + ((hash(i, 8) & 255) / 255 - .5) * .09, ((hash(i, 9) & 255) / 255 - .5) * .04]);      // each sack: width, height, lean
+  L.sv = L.sacks.map((_, i) => [1 + ((hash(i, 7) & 255) / 255 - .5) * .08, 1 + ((hash(i, 8) & 255) / 255 - .5) * .09, ((hash(i, 9) & 255) / 255 - .5) * (land ? .04 : 0)]);      // each sack: width, height, lean
   L.scOff = ((bw / 2) % 52 + 52) % 52 - 39; L.lean = L.sacks.map(x => clamp((GX(140) - x) / 260, -1, 1) * .07);
   loose.length = 0; fly.length = 0; if (!glOn) redrawPile(); paintBg(); paintSack(); placeButtons(); pose = jarPose(); wake();
 }
@@ -285,17 +285,18 @@ void main(){
     float id0=cell(c0);
     vec4 pc=vec4(0.);
     {
-      vec2 sg=vec2(fr.x>.5?1.:-1.,fr.y>.5?1.:-1.);
+      float S=id0>7.5?1.5:1.;vec2 g=f*S,g0=floor(g),gr=g-g0;      // a tamped layer is the same beads on a finer lattice
+      vec2 sg=vec2(gr.x>.5?1.:-1.,gr.y>.5?1.:-1.);
       float best=9.;vec3 un=vec3(0.);float hu=0.;
       for(int i=0;i<4;i++){
-        vec2 c=c0+vec2((i==1||i==3)?sg.x:0.,i>1?sg.y:0.);
-        float id=i==0?id0:cell(c);
-        if(id>.5){
+        vec2 c=g0+vec2((i==1||i==3)?sg.x:0.,i>1?sg.y:0.);
+        float id=cell(floor((c+.5)/S));
+        if(id>.5&&abs(step(7.5,id)-step(1.2,S))<.5){
           float ha=h1(c),hb=h1(c+17.3),pr=step(7.5,id);
           float rs=(mod(c.y,2.)-.5)*.34;
-          vec2 du=(f-c-.5-vec2(rs,0.))*vec2(1.,RAT*uP.x);
+          vec2 du=(g-c-.5-vec2(rs,0.))*vec2(1.,RAT*uP.x);
           if(hu<.5&&dot(du,du)<.56){hu=1.;un=pal(id,1.)*mix(1.,.8,pr);}
-          vec2 dv=(f-(c+.5+vec2(rs,0.)+(vec2(ha,hb)-.5)*mix(.34,.2,pr)))*vec2(mix(1.,.92,pr),RAT*uP.x*mix(1.,1.35,pr))/(.54+.12*fract(ha*13.));
+          vec2 dv=(g-(c+.5+vec2(rs,0.)+(vec2(ha,hb)-.5)*.34))*vec2(1.,RAT*uP.x)/(.54+.12*fract(ha*13.));
           float r2=dot(dv,dv);
           if(r2<1.&&r2<best){
             best=r2;
@@ -432,7 +433,7 @@ function shadow(cx, cy, hw, hh, r, soft, a) {
     sb[o] = cx + lx; sb[o + 1] = cy + ly; sb[o + 2] = lx; sb[o + 3] = ly; sb[o + 4] = hw; sb[o + 5] = hh; sb[o + 6] = Math.min(r, hw, hh); sb[o + 7] = soft; sb[o + 8] = a; }
   sn++;
 }
-const DUSTC = [1, .96, .85], mX = m => GX(140) + ((m.c - 120) * 3 + (m.r & 1) * 1.5 + (m.j - .5) * 2.4) * L.kj, mY = m => L.counterY + 15 - (m.r * 2.5 + 1.6 + (m.j * 7 % 1) * .8) * L.kj;
+const DUSTC = [1, .96, .85], mX = m => GX(140) + ((m.c - 120) * 3 + (m.r & 1) * 1.5 + (m.j - .5) * 1.4) * L.kj, mY = m => L.counterY + 15 - (m.r * 2.5 + 1.6 + (m.j * 7 % 1) * .8) * L.kj;
 function drawGL() {
   const g = gl, k = L.kj, po = pose, vx = 2 / L.bw, vy = -2 / L.av;
   g.viewport(0, 0, glc.width, glc.height);
@@ -457,7 +458,7 @@ function drawGL() {
   shadow(GX(scx) + 5 * k, GY(236) + 7 * k, 54 * k, 54 * k, 54 * k, 7 * k, .3);
   shadow(GX(scx + 2) + 4 * k, GY(292 + paper.p / 2) + 5 * k, 52 * k, paper.p / 2 * k, 2, 6 * k, .22);
   shadow(GX(184) + 8 * k, GY(124) + 13 * k, 44 * k, 13 * k, 13 * k, 9 * k, .14);
-  for (let sd = -1; sd < 2; sd += 2) { let a = 999, b = -1, n = 0; for (let c = sd < 0 ? 0 : 160; c <= (sd < 0 ? 80 : 240); c++) if (mh[c]) { n += mh[c]; if (c < a) a = c; b = c; }
+  for (let sd = -1; sd < 2; sd += 2) { let a = 999, b = -1, n = 0; for (let c = sd < 0 ? 0 : 155; c <= (sd < 0 ? 85 : 240); c++) if (mh[c]) { n += mh[c]; if (c < a) a = c; b = c; }
     if (n) shadow(GX(140) + ((a + b) / 2 - 120) * 3 * k + 3 * k, L.counterY + 16, ((b - a) / 2 * 3 + 6) * k, 4 * k, 4 * k, 5 * k, Math.min(.34, .08 + n * .004)); }
   L.ctrl.forEach((r, i) => { const lf = Math.max(0, -tagDy[i]); shadow(r.x + r.w / 2 + 1 + lf * .5, r.y + r.h / 2 + 4 + lf, r.w / 2, r.h / 2, 6, 4 + lf * 1.5, .42 - lf * .03); });
   L.sacks.forEach((x, i) => { const lf = 5 * hov[i].p + tkt[i].p;
@@ -482,7 +483,7 @@ function drawGL() {
   g.uniform4f(p.u.uG, reduced ? 0 : lightT, glint, Math.min(1, flash), po.ty === null ? -999 : po.ty); g.uniform2f(p.u.uG2, (L.fascia + 13 - L.gy) / k, 0);
   g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
   // 5. grains in front of the glass: the spill, the mound on the counter, the little flourishes
-  for (const m of mound) pt(mX(m), mY(m), 3.6 * k, ITEMS[m.ci - 1].rgb, .85 + m.j * .3, 1);
+  for (const m of mound) pt(mX(m), mY(m), 4.2 * k, ITEMS[m.ci - 1].rgb, .85 + m.j * .3, 1);
   for (let i = 0; i < loose.length; i++) { const q = loose[i]; pt(q.x, q.y, 3.6 * k, ITEMS[q.ci - 1].rgb, q.sh, q.rest > .9 ? Math.max(0, 1 - (q.rest - .9) / .6) : 1); }
   for (const q of fly) pt(q.x, q.y, 3.6 * k, ITEMS[q.ci - 1].rgb, q.sh, 1);
   flush(IDM, 0);
@@ -582,12 +583,12 @@ function predict(it) {
 }
 function moundAdd(x, ci, again) {
   if (mound.length >= 1500) return false;
-  const jc = GX(140), u = 3 * L.kj, sd = x < jc ? -1 : 1, lo = sd < 0 ? Math.max(0, Math.ceil((L.mx0 - jc) / u) + 120) : 160, hi = sd < 0 ? 80 : Math.min(240, Math.floor((L.mx1 - jc) / u) + 120);
+  const jc = GX(140), u = 3 * L.kj, sd = x < jc ? -1 : 1, lo = sd < 0 ? Math.max(0, Math.ceil((L.mx0 - jc) / u) + 120) : 155, hi = sd < 0 ? 85 : Math.min(240, Math.floor((L.mx1 - jc) / u) + 120);
   if (lo > hi) return !again && moundAdd(2 * jc - x, ci, 1);
-  let c = clamp(120 + sd * Math.round(40 + Math.max(0, Math.abs(x - jc) / u - 40) * .45), lo, hi);
+  let c = clamp(120 + sd * Math.round(57 + Math.max(0, Math.abs(x - jc) / u - 40) * .25), lo, hi);
   for (let i = 0; i < 40; i++) { const l = c > lo ? mh[c] - mh[c - 1] : -9, r = c < hi ? mh[c] - mh[c + 1] : -9;
-    if (l >= 2 || r >= 2 || ((l >= 1 || r >= 1) && Math.random() < .5)) c += l > r ? -1 : r > l ? 1 : sd; else break; }      // a loose slope, about thirty degrees
-  if (mh[c] >= Math.min(13, Math.max(2, Math.ceil((hi - lo + 1) * .55)))) return !again && moundAdd(2 * jc - x, ci, 1);      // no room on this side: it joins the heap on the other
+    if (l >= 2 || r >= 2 || ((l >= 1 || r >= 1) && Math.random() < .75)) c += l > r ? -1 : r > l ? 1 : sd; else break; }      // a loose slope, about twenty-five degrees
+  if (mh[c] >= Math.min(16, Math.max(2, Math.ceil((hi - lo + 1) * .55)))) return !again && moundAdd(2 * jc - x, ci, 1);      // no room on this side: it joins the heap on the other
   mound.push({c, r: mh[c]++, ci, j: Math.random()}); return true;
 }
 function sweepMound() {
@@ -782,7 +783,7 @@ function drawLoose2D() {
       ctx.moveTo(g.x + r * k, g.y); ctx.arc(g.x, g.y, r * k, 0, 6.2832); }
     if (cur >= 0) ctx.fill(); };
   for (let ci = 1; ci <= 7; ci++) { let any = false;
-    for (const m of mound) if (m.ci === ci) { if (!any) { any = true; ctx.fillStyle = ITEMS[ci - 1].color; ctx.beginPath(); } const x = mX(m), y = mY(m); ctx.moveTo(x + 1.6 * k, y); ctx.arc(x, y, 1.6 * k, 0, 6.2832); }
+    for (const m of mound) if (m.ci === ci) { if (!any) { any = true; ctx.fillStyle = ITEMS[ci - 1].color; ctx.beginPath(); } const x = mX(m), y = mY(m); ctx.moveTo(x + 1.9 * k, y); ctx.arc(x, y, 1.9 * k, 0, 6.2832); }
     if (any) ctx.fill(); }
   if (loose.length) { ctx.fillStyle = INKDOT; ctx.beginPath(); for (let i = 0; i < loose.length; i++) { const g = loose[i]; if (g.rest > 0) continue; ctx.moveTo(g.x + 2.1 * k, g.y); ctx.arc(g.x, g.y, 2.1 * k, 0, 6.2832); } ctx.fill(); }
   dots(loose, 1.5, g => g.rest <= .9); dots(fly, 1.5, () => true);
@@ -890,7 +891,7 @@ function drawStall(now) {
     for (let h = 1; h >= 0; h--) { if (!h) ctx.drawImage(heaps[i], -26, -sh - 26, 52, 30);      // back of the rolled rim, the heap, then the front of the rim
       ctx.strokeStyle = C.burlapDark; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(0, -sh, 23.5, 5.5, 0, h * 3.1416, (h + 1) * 3.1416); ctx.stroke(); ctx.strokeStyle = C.burlapLight; ctx.lineWidth = 2; ctx.stroke(); }
     ctx.restore();
-    ctx.translate(0, -sh - 14); ctx.rotate(((hash(i, 99) & 255) / 255 - .5) * .12 + wob[i].p * .5 - L.lean[i] * hv - vl); ctx.translate(0, sh + 14);      // the ticket stays upright while its sack leans
+    ctx.translate(0, -sh - 14); ctx.rotate(((hash(i, 99) & 255) / 255 - .5) * (L.land ? .12 : .05) + wob[i].p * .5 - L.lean[i] * hv - vl); ctx.translate(0, sh + 14);      // the ticket stays upright while its sack leans
     ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, -sh - 38 - lf); ctx.lineTo(0, -sh - 14); ctx.stroke();
     ctx.translate(0, -lf);
     ctx.fillStyle = active ? C.red : C.cream; rr(ctx, -23, -sh - 76, 46, 39, 2.5); ctx.fill();
