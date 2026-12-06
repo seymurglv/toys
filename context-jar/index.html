@@ -204,7 +204,7 @@ const glc = document.getElementById('gl'), FORCE = (/q(\d)/.exec(location.hash) 
 let gl = null, glOn = false, tier = FORCE ? +FORCE : 0, gdpr = 1, P = null, B = null, cellsDirty = true, bgDirty = true, pose = null;
 let lightT = 0, flash = 0, hot = 0, glint = -9, shx = 0, shy = 0, fn = 0, sn = 0;
 const glow = [0, 0, 0, 0], JM = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), IDM = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
-const fb = new Float32Array(7 * 7000), sb = new Float32Array(9 * 6 * 48), tagDy = [0, 0, 0];
+const fb = new Float32Array(7 * 7000), sb = new Float32Array(9 * 6 * 48), tagDy = [0, 0, 0], tagDim = [0, 0, 0], tagHold = [0, 0, 0];
 const F = v => { const t = '' + Math.round(v * 1e5) / 1e5; return t.indexOf('.') < 0 ? t + '.' : t; };
 const HEAD = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
 const SDF = 'float sdB(vec2 p,vec2 c,vec2 h,float r){vec2 q=abs(p-c)-h+r;return min(max(q.x,q.y),0.)+length(max(q,0.))-r;}' +
@@ -427,7 +427,7 @@ function drawGL() {
   JM[0] = ex[0] - o[0]; JM[1] = ex[1] - o[1]; JM[3] = ey[0] - o[0]; JM[4] = ey[1] - o[1]; JM[6] = o[0]; JM[7] = o[1];
   // 1. the stall, lit
   let p = P.bg; g.disable(g.BLEND); g.useProgram(p.p); g.bindBuffer(g.ARRAY_BUFFER, B.quad); attrs(p, 2, [['aPos', 2, 0]]);
-  g.uniform1i(p.u.uBg, 0); g.uniform2f(p.u.uRes, L.bw, L.av); g.uniform2f(p.u.uShake, shx, shy); g.uniform4f(p.u.uGeo, L.fascia, L.counterY, L.scOff, lightT);
+  g.uniform1i(p.u.uBg, 0); g.uniform2f(p.u.uRes, L.bw, L.av); g.uniform2f(p.u.uShake, shx, shy); g.uniform4f(p.u.uGeo, L.fascia, L.counterY, L.scOff, reduced ? 0 : lightT);
   g.uniform4f(p.u.uJar, GX(140), GY(IBOT - filled / openCells * IH * .5), k, glow[3]); g.uniform3f(p.u.uGlow, glow[0], glow[1], glow[2]); g.uniform1f(p.u.uHot, hot); g.uniform2f(p.u.uMouth, GX(140), GY(150));
   g.uniform4f(p.u.uFx, reduced ? 0 : Math.sin(lightT * .7) * 3.5 + Math.sin(lightT * 1.9) * 1.2, reduced ? 0 : Math.sin(lightT * .9 + 1) * 2, Math.min(1, flash), L.land ? 1 : 0);
   g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
@@ -537,7 +537,7 @@ const hov = ITEMS.map(() => ({p: 0, v: 0})), tkt = ITEMS.map(() => ({p: 0, v: 0}
 const tagHeld = [false, false, false], tagHover = [false, false, false], tagPX = [0, 0, 0], tagX = [0, 1, 2].map(() => ({p: 0, v: 0})), sheen = [9, 9, 9], gest = [9, 9, 9], slips = [], fly = [], dust = [];
 const mound = [], mh = new Uint8Array(241);      // what spilled stays on the counter, as a low heap either side of the jar
 let hovI = -1, hopT = 0, chalkA = 0, chalkPred = null, chalkUntil = 0, heroT = 9, heroArmed = true, introT = 0, idleN = 0;
-let spillAllow = 40, scoopCi = 0, busy = null, shake = 0, copiedAt = -1e9, landed = 0, spilled = 0, wasPouring = false;
+let spillAllow = 40, scoopCi = 0, scoopA = 0, busy = null, shake = 0, copiedAt = -1e9, landed = 0, spilled = 0, wasPouring = false;
 
 function pour(it) {
   if (busy) return;
@@ -714,7 +714,8 @@ function jarPose() {
     else if (b.t < 1) { rot = Math.PI; lift = 30; alpha = clamp(1 - (b.t - .45) / .4, 0, 1); }
     else { const f = e((b.t - 1) / .5); rot = Math.PI * (1 + f); lift = 30 * (1 - f); alpha = 0; }
   } else if (b && b.kind === 'tip') alpha = clamp(1 - b.t / .9, 0, 1);
-  if (b && b.kind === 'tamp') {
+  if (b && b.kind === 'tamp' && reduced) alpha = b.done ? .35 + .65 * clamp((b.t - .62) / .5, 0, 1) : 1 - .65 * clamp(b.t / .55, 0, 1);
+  else if (b && b.kind === 'tamp') {
     if (!b.done) sq = b.t < .3 ? 1 : 1 - (1 - b.k / b.m) * (1 - Math.pow(1 - (b.t - .3) / .32, 3));
     ty = b.t < .3 ? -40 + (IBOT - b.m * CY + 28) * Math.pow(b.t / .3, 2) : b.t < .62 ? IBOT - b.m * CY * sq - 12 : IBOT - b.k * CY - 12 - (IBOT - b.k * CY + 28) * Math.pow((b.t - .62) / .53, 2);
   }
@@ -771,7 +772,7 @@ function drawScoop() {
   ctx.fillStyle = 'rgba(255,255,255,.3)'; rr(ctx, -72, -5, 34, 2.4, 1.2); ctx.fill();
   ctx.beginPath(); ctx.moveTo(-38, -15); ctx.lineTo(30, -19); ctx.quadraticCurveTo(46, -2, 30, 15); ctx.lineTo(-38, 11); ctx.closePath();
   ctx.fillStyle = C.cream; ctx.fill(); ctx.strokeStyle = C.enamel; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
-  if (scoopCi && (pours.length || scoop.p > .05)) { ctx.beginPath(); ctx.moveTo(-30, -9); ctx.lineTo(26, -12); ctx.quadraticCurveTo(36, -2, 26, 8); ctx.lineTo(-30, 5); ctx.closePath(); ctx.fillStyle = ITEMS[scoopCi - 1].color; ctx.fill(); }
+  if (scoopCi && scoopA > .02) { ctx.globalAlpha = scoopA; ctx.beginPath(); ctx.moveTo(-30, -9); ctx.lineTo(26, -12); ctx.quadraticCurveTo(36, -2, 26, 8); ctx.lineTo(-30, 5); ctx.closePath(); ctx.fillStyle = ITEMS[scoopCi - 1].color; ctx.fill(); ctx.globalAlpha = 1; }
   ctx.restore();
 }
 function drawScale(now) {
@@ -780,7 +781,7 @@ function drawScale(now) {
   ctx.fillStyle = C.counter; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.fill();
   ctx.fillStyle = C.cream; ctx.beginPath(); ctx.arc(cx, cy, R - 7, 0, 6.2832); ctx.fill();
   ctx.strokeStyle = C.ink;
-  for (let i = 0; i <= 20; i++) { const a = (-225 + 13.5 * i) * Math.PI / 180, r2 = R - (i % 5 ? 13 : 16); ctx.lineWidth = i % 5 ? 1 : 2;
+  for (let i = 0; i <= 20; i++) { const a = (-225 + 13.5 * i) * Math.PI / 180, r2 = R - (i % 5 ? 13 : 15); ctx.lineWidth = i % 5 ? 1 : 2;
     ctx.beginPath(); ctx.moveTo(cx + (R - 9) * Math.cos(a), cy + (R - 9) * Math.sin(a)); ctx.lineTo(cx + r2 * Math.cos(a), cy + r2 * Math.sin(a)); ctx.stroke(); }
   const blade = v => { const a = (-225 + 270 * clamp(v, -.03, 1.04)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
     ctx.beginPath(); ctx.moveTo(cx - 9 * ca + 2.8 * sa, cy - 9 * sa - 2.8 * ca); ctx.lineTo(cx + 41 * ca, cy + 41 * sa); ctx.lineTo(cx - 9 * ca - 2.8 * sa, cy - 9 * sa + 2.8 * ca); ctx.closePath(); };
@@ -789,7 +790,7 @@ function drawScale(now) {
   ctx.fillStyle = C.red; blade(needle.p + (spillTok && pours.length ? Math.sin(now * .09) * .012 : 0)); ctx.fill();
   ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 6.2832); ctx.fill();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '11px ' + HAND;
-  ['0', '250K', '500K', '750K', '1M'].forEach((t, i) => { const a = (-225 + 67.5 * i) * Math.PI / 180; ctx.fillText(t, cx + 29 * Math.cos(a), cy + 29 * Math.sin(a)); });
+  ['0', '250K', '500K', '750K', '1M'].forEach((t, i) => { const a = (-225 + 67.5 * i + (i === 0 ? 17 : i === 4 ? -17 : 0)) * Math.PI / 180, r = i % 2 ? 24.5 : 26.5; ctx.fillText(t, cx + r * Math.cos(a), cy + r * Math.sin(a)); });
   ctx.font = '10px ' + HAND; ctx.fillText('tokens', cx, cy + 33);
   ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(cx, cy, R - 3.5, 3.5, 4.5); ctx.stroke(); ctx.lineCap = 'butt';
   // receipt
@@ -829,7 +830,7 @@ function drawStall(now) {
     sheenGrad = ctx.createLinearGradient(-22, 0, 22, 0); sheenGrad.addColorStop(0, 'rgba(255,255,255,0)'); sheenGrad.addColorStop(.5, 'rgba(255,255,255,.85)'); sheenGrad.addColorStop(1, 'rgba(255,255,255,0)'); }
   ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
   const labels = ['Tamp down', 'Tip out', now - copiedAt < 1600 ? 'Copied!' : 'Copy my jar'];
-  L.ctrl.forEach((r, i) => { const dim = ctrlBtns[i].dim, pr = press[i].p, hv = tagH[i].p, px = tagX[i].p, g = reduced ? 9 : gest[i], w = r.w, h = r.h;
+  L.ctrl.forEach((r, i) => { const pr = press[i].p, hv = tagH[i].p, px = tagX[i].p, g = reduced ? 9 : gest[i], w = r.w, h = r.h;
     let dy = -6.5 * hv + (4 + 3 * hv) * pr, rot = px * .055 * hv, sx = 1 + .045 * hv + .04 * pr, sy = 1 + .045 * hv - .13 * pr;
     if (i === 0 && g < .36) dy += 8 * Math.abs(Math.sin(Math.PI * g / .18));      // Tamp nods twice
     if (i === 1 && g < .9) rot += .22 * Math.sin(g * 16) * Math.exp(-g * 5.5);      // Tip tilts
@@ -845,7 +846,7 @@ function drawStall(now) {
       if (sheen[i] < 1 && !reduced) { const e = sheen[i], x = -w / 2 - 60 + (w + 120) * e * e * (3 - 2 * e);
         ctx.transform(1, 0, -.5, 1, x, 0); ctx.scale(1.5, 1); ctx.fillStyle = sheenGrad; ctx.fillRect(-22, -h, 44, h * 2); }
       ctx.restore(); }
-    ctx.globalAlpha = dim ? .32 : 1; ctx.fillStyle = C.counter; ctx.beginPath(); ctx.arc(-w / 2 + 9, 0, 2.2, 0, 6.2832); ctx.arc(w / 2 - 9, 0, 2.2, 0, 6.2832); ctx.fill();
+    ctx.globalAlpha = 1 - .68 * tagDim[i]; ctx.fillStyle = C.counter; ctx.beginPath(); ctx.arc(-w / 2 + 9, 0, 2.2, 0, 6.2832); ctx.arc(w / 2 - 9, 0, 2.2, 0, 6.2832); ctx.fill();
     ctx.font = '19px ' + HAND; ctx.fillText(labels[i], 0, 1);
     ctx.fillStyle = 'rgba(255,255,255,' + (.6 + .4 * hv) + ')'; ctx.beginPath(); ctx.arc(-w / 2 + 8.3, -.7, .8 + .5 * hv, 0, 6.2832); ctx.arc(w / 2 - 9.7, -.7, .8 + .5 * hv, 0, 6.2832); ctx.fill();
     ctx.restore(); ctx.globalAlpha = 1; });
@@ -864,7 +865,7 @@ function drawStall(now) {
     ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.ellipse(-7, -sh - 11, 6, 3, -.5, 0, 6.2832); ctx.fill();
     ctx.strokeStyle = C.burlapDark; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(0, -sh, 23.5, 5.5, 0, 0, 6.2832); ctx.stroke();
     ctx.strokeStyle = C.burlapLight; ctx.lineWidth = 2; ctx.stroke();
-    ctx.rotate(((hash(i, 99) & 255) / 255 - .5) * .09 + wob[i].p * .22);
+    ctx.translate(0, -sh - 14); ctx.rotate(((hash(i, 99) & 255) / 255 - .5) * .12 + wob[i].p * .5 - L.lean[i] * hv); ctx.translate(0, sh + 14);      // the ticket stays upright while its sack leans
     ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, -sh - 38 - lf); ctx.lineTo(0, -sh - 14); ctx.stroke();
     ctx.translate(0, -lf);
     ctx.fillStyle = active ? C.red : C.cream; rr(ctx, -23, -sh - 76, 46, 39, 2.5); ctx.fill();
@@ -907,13 +908,14 @@ function frame(now) {
   if (hovI >= 0 && !reduced && (hopT -= dtR) <= 0) { hopT = .8; const k = L.sackK, y0 = L.by - (L.sackH + 9) * k;
     for (let j = 0; j < 4; j++) fly.push({x: L.sacks[hovI] + (Math.random() - .5) * 26 * k, y: y0, y0, vx: (Math.random() - .5) * 40, vy: -(95 + Math.random() * 80) * Math.sqrt(k), ci: hovI + 1, sh: .85 + Math.random() * .3}); }
   const kN = reduced ? [90, 19] : [110, 12];
-  spring(needle, shownTok() / CAP, kN[0], kN[1], dtR); spring(scoop, pours.length ? 1 : 0, 160, 16, dtR); spring(paper, pTarget, 140, 17, dtR); spring(jarSp, 0, 320, 11, dtR);
+  spring(needle, shownTok() / CAP, kN[0], kN[1], dtR); spring(scoop, pours.length ? 1 : 0, 160, 16, dt); scoopA = reduced ? +!!pours.length : scoopA + ((pours.length ? 1 : 0) - scoopA) * (1 - Math.exp(-dt * 9)); spring(paper, pTarget, 140, 17, dtR); spring(jarSp, 0, 320, 11, dtR);
   wob.forEach(o => spring(o, 0, 130, 7, dtR)); squash.forEach(o => spring(o, 0, 260, 13, dtR)); tkt.forEach(o => spring(o, 0, 230, 13, dtR));
   hov.forEach((o, i) => spring(o, hovI === i ? 1 : 0, 240, 22, dtR));
   const off = [!filled, !filled && !spillTok, false];
-  ctrlBtns.forEach((b, i) => { const dim = off[i] || (!!busy && i < 2); if (b.dim !== dim) { b.dim = dim; b.setAttribute('aria-disabled', dim); }
+  ctrlBtns.forEach((b, i) => { const dim = off[i] || (!!busy && i < 2); if (b.dim !== dim) { b.dim = dim; b.setAttribute('aria-disabled', dim); tagHold[i] = dim && press[i].p > .05 ? .16 : 0; }
     const held = tagHeld[i] && !dim, over = tagHover[i] && !dim;      // down fast and firm, back up with a bounce; the lift eases in and settles without a wobble
     spring(press[i], held ? 1 : 0, held ? 620 : 290, held ? 30 : 12.5, dtR); spring(tagH[i], over ? 1 : 0, 170, over ? 19 : 24, dtR); spring(tagX[i], over ? tagPX[i] : 0, 130, 21, dtR);
+    if (tagHold[i] > 0) tagHold[i] -= dtR; else tagDim[i] += ((dim ? 1 : 0) - tagDim[i]) * (1 - Math.exp(-dtR * 7));      // a pressed tag springs back first, then its lettering fades
     if (sheen[i] < 1) sheen[i] += dtR / .7; if (gest[i] < 2) gest[i] += dtR; });
   for (let i = slips.length - 1; i >= 0; i--) if ((slips[i].t += dtR / .9) >= 1) slips.splice(i, 1);
   if (hovI >= 0) chalkPred = predict(ITEMS[hovI]);
@@ -945,8 +947,8 @@ function frame(now) {
   if (!glOn) drawLoose2D();
   drawStall(now);
   const moving = pouring || busy || loose.length || fly.length || dust.length || slips.length || hovI >= 0 || shake > .3 || flash > .01 || heroT < 1.85 || (!reduced && introT < 1.3) ||
-    (!everTapped && !reduced) || now - copiedAt < 1700 || now < chalkUntil || chalkA > .02 || sheen.some(v => v < 1) || gest.some(v => v < 1) ||
-    live([needle, scoop, jarSp]) || Math.abs(paper.v) > .5 || Math.abs(paper.p - pTarget) > .5 || live(wob) || live(squash) || live(tkt) || live(hov) || live(press) || live(tagH) || live(tagX);
+    (!everTapped && !reduced) || now - copiedAt < 1700 || now < chalkUntil || chalkA > .02 || sheen.some(v => v < 1) || gest.some(v => v < 1) || tagDim.some((v, i) => Math.abs(v - (ctrlBtns[i].dim ? 1 : 0)) > .01) ||
+    live([needle, scoop, jarSp]) || (scoopA > .02 && scoopA < .98) || Math.abs(paper.v) > .5 || Math.abs(paper.p - pTarget) > .5 || live(wob) || live(squash) || live(tkt) || live(hov) || live(press) || live(tagH) || live(tagX);
   awake = moving ? 90 : awake - 1;
 }
 
