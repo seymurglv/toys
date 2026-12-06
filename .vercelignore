@@ -1,0 +1,9 @@
+.impeccable
+**/.impeccable
+.claude
+**/.claude
+.env*
+.git
+.gitignore
+*.md
+LICENSE
