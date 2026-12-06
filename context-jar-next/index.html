@@ -1,0 +1,1009 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Context Jar: how big is a million tokens?</title>
+<meta name="description" content="A jar that holds one million tokens. Pour in a tweet, a novel or the Linux kernel and watch it fill.">
+<meta property="og:title" content="Context Jar">
+<meta property="og:description" content="A jar that holds one million tokens. Pour in a tweet, a novel or the Linux kernel and watch it fill.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://seymurglv.vercel.app/context-jar">
+<meta property="og:image" content="https://seymurglv.vercel.app/context-jar/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A glass jar on a market stall, half filled with red and purple grains, beside a scale reading just over half of 1,000,000 tokens.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#C8351B">
+<style>
+@font-face{font-family:Yellowtail;src:url(fonts/yellowtail-latin.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Caveat Brush";src:url(fonts/caveat-brush-latin.woff2) format("woff2");font-display:swap}
+html,body{margin:0;height:100%;background:#F39A0B;overflow:hidden;overscroll-behavior:none}
+body{touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;font-family:"Caveat Brush","Marker Felt",cursive;color:#2B1D16}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#ui button{position:fixed;margin:0;padding:0;border:0;background:none;color:transparent;font:inherit;cursor:pointer;border-radius:8px;touch-action:manipulation}
+#ui button:focus-visible{outline:3px solid #FFF4DA;outline-offset:2px;box-shadow:0 0 0 7px #2B1D16}
+noscript p{position:fixed;inset:auto 0 40% 0;margin:0;padding:0 24px;text-align:center;font-size:19px;color:#2B1D16}
+::selection{background:#C8351B;color:#FFF4DA}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<canvas id="c" aria-hidden="true"></canvas>
+<main>
+  <h1 class="vh">Context Jar</h1>
+  <p class="vh">A glass jar that holds one million tokens. Choose something to pour in and see how much room it takes.</p>
+  <div id="ui"></div>
+  <p class="vh" id="status" role="status" aria-live="polite"></p>
+</main>
+<noscript><p>Context Jar needs JavaScript to pour.</p></noscript>
+<script>
+(() => {
+'use strict';
+const URL_SHARE = 'https://seymurglv.vercel.app/context-jar';
+const TOK = 70, CAP = 1e6;
+const C = {wall:'#F39A0B', counter:'#0F4A3A', counterEdge:'#0A3529', red:'#C8351B', redDeep:'#8E1F0E', ink:'#2B1D16',
+  cream:'#FFF4DA', burlap:'#D8B36C', burlapDark:'#A8843F', burlapLight:'#E7C98A', enamel:'#1F3C88', gasket:'#FF6A1A', faint:'#7A6652'};
+const ITEMS = [
+  {id:'tweet', label:'tweet', amt:'70', tokens:70, color:'#FFF4DA', short:['tweet','tweets'], long:['tweet','tweets'], aria:'a tweet, about 70 tokens'},
+  {id:'email', label:'email', amt:'250', tokens:250, color:'#A8C545', short:['email','emails'], long:['email','emails'], aria:'an email, about 250 tokens'},
+  {id:'meeting', label:'meeting', amt:'12K', tokens:12000, color:'#2B1D16', short:['meeting','meetings'], long:['hour of meetings','hours of meetings'], aria:'an hour of meeting transcript, about 12 thousand tokens'},
+  {id:'gatsby', label:'Gatsby', amt:'63K', tokens:63000, color:'#7A1F4B', short:['Gatsby','Gatsbys'], long:['Great Gatsby','Great Gatsbys'], aria:'The Great Gatsby, about 63 thousand tokens'},
+  {id:'wp', label:['War &','Peace'], amt:'770K', tokens:770000, color:'#D4421E', short:['War & Peace','War & Peace'], long:['War and Peace','copies of War and Peace'], aria:'War and Peace, about 770 thousand tokens'},
+  {id:'bible', label:'Bible', amt:'1.04M', tokens:1040000, color:'#FFD84A', spread:.24, under:'#B8741A', short:['Bible','Bibles'], long:['King James Bible','King James Bibles'], aria:'the King James Bible, about 1.04 million tokens'},
+  {id:'linux', label:'Linux', amt:'500M', tokens:5e8, color:'#FF8A7A', endless:true, aria:'the Linux kernel, about 500 million tokens. Pours until you press again'},
+];
+const hx = hex => { const n = parseInt(hex.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; };
+const mixA = (a, t, to) => a.map(v => Math.round(v + (to - v) * t));
+const mix = (hex, t, to) => 'rgb(' + mixA(hx(hex), t, to) + ')';
+ITEMS.forEach((it, i) => { it.ci = i + 1; it.w = it.tokens / Math.max(1, Math.round(it.tokens / TOK)); it.rgb = hx(it.color).map(v => v / 255);
+  const sp = it.spread || .16; it.shades = [it.color, mix(it.color, sp, 255), mix(it.color, sp, 0), mix(it.color, sp * .5, 0)]; it.underA = it.under ? hx(it.under) : mixA(hx(it.color), .34, 0); it.under = 'rgb(' + it.underA + ')';
+  it.pressed = [mix(it.color, .16, 0), mix(it.color, .26, 0), mix(it.color, .1, 0), mix(it.color, .21, 0)]; });
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const fmtK = n => n < 1e3 ? '' + Math.round(n) : n < 999500 ? Math.round(n / 1e3) + 'K' : (n / 1e6).toFixed(n < 1e7 ? 2 : 1) + 'M';
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ── the jar as a height-mapped sand pile ──
+const COLS = 89, ROWS = 161, RC = 10;
+const IX = 33.5, IW = 213, CELL = IW / COLS, IBOT = 570, CY = (IBOT - 156) / ROWS, IH = ROWS * CY;
+const cells = new Uint8Array(COLS * ROWS), hgt = new Int16Array(COLS), base = new Int16Array(COLS);
+for (let x = 0; x < COLS; x++) { const d = Math.min(x, COLS - 1 - x) + .5;
+  base[x] = d < RC ? Math.floor(RC - Math.sqrt(RC * RC - (RC - d) * (RC - d))) : 0; hgt[x] = base[x]; }
+let filled = 0, jarTok = 0, spillTok = 0, tamps = 0, linuxTok = 0, everTapped = false;
+const counts = {}; ITEMS.forEach(it => counts[it.id] = 0);
+const cnt = new Float64Array(8);
+const openCells = COLS * ROWS - base.reduce((a, b) => a + b, 0);
+const hash = (x, y) => (Math.imul(x + 11, 73856093) ^ Math.imul(y + 7, 19349663)) >>> 0;
+
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const pile = document.createElement('canvas'), pctx = pile.getContext('2d');
+const under = document.createElement('canvas'), uctx = under.getContext('2d'); under.width = COLS; under.height = ROWS;
+const bg = document.createElement('canvas'), bctx = bg.getContext('2d');
+const sack = document.createElement('canvas'), sctx = sack.getContext('2d'), weave = document.createElement('canvas');
+weave.width = weave.height = 4; { const w = weave.getContext('2d');      // plain over-under cloth
+  w.fillStyle = 'rgba(110,76,24,.17)'; w.fillRect(2, 0, 2, 2); w.fillRect(0, 2, 2, 2);
+  w.fillStyle = 'rgba(255,240,205,.2)'; w.fillRect(0, 0, 2, 1); w.fillRect(2, 2, 2, 1); }
+const heaps = ITEMS.map(() => document.createElement('canvas'));
+let W = 0, H = 0, dpr = 1, s = 1, L = null, cs = 1, csy = 1, awake = 0, NOW = 0;
+const INKDOT = 'rgba(43,29,22,.5)', SIGN = 'Yellowtail,"Brush Script MT",cursive', HAND = '"Caveat Brush","Marker Felt","Comic Sans MS",cursive';
+const JAR = new Path2D('M44 150 Q24 152 24 176 L24 550 Q24 578 52 578 L228 578 Q256 578 256 550 L256 176 Q256 152 236 150 Z');
+
+function drawGrain(x, row, ci) {
+  const it = ITEMS[(ci - 1) % 7], hsh = hash(x, row), px = (x + .5 + ((hsh & 255) / 255 - .5) * .5) * cs, py = pile.height - (row + .5 + ((hsh >> 8 & 255) / 255 - .5) * .5) * csy;
+  uctx.fillStyle = it.under; uctx.fillRect(x, ROWS - 1 - row, 1, 1);
+  if (ci > 7) { pctx.fillStyle = it.pressed[hsh >> 16 & 3]; pctx.fillRect(px - cs * .6, py - csy * .42, cs * 1.2, csy * .84); return; }
+  pctx.fillStyle = it.shades[hsh >> 16 & 3];
+  pctx.beginPath(); pctx.arc(px, py, cs * .56, 0, 6.2832); pctx.fill();
+}
+function clearPile() { pctx.clearRect(0, 0, pile.width, pile.height); uctx.clearRect(0, 0, COLS, ROWS); }
+function redrawPile() {
+  clearPile();
+  for (let x = 0; x < COLS; x++) for (let y = base[x]; y < hgt[x]; y++) { const ci = cells[x + y * COLS]; if (ci) drawGrain(x, y, ci); }
+}
+function deposit(x, ci, w) {
+  for (let i = 0; i < 160; i++) {
+    const hc = hgt[x], dl = x > 0 ? hc - hgt[x - 1] : -9, dr = x < COLS - 1 ? hc - hgt[x + 1] : -9;
+    let dir = 0;
+    if (dl >= 2 || dr >= 2) dir = dl > dr ? -1 : dr > dl ? 1 : Math.random() < .5 ? -1 : 1;
+    else {
+      const fl = x > 2 && dl >= 0 ? hc - hgt[x - 3] : -9, fr = x < COLS - 3 && dr >= 0 ? hc - hgt[x + 3] : -9;
+      const wl = x > 6 && dl >= 0 ? hc - hgt[x - 7] : -9, wr = x < COLS - 7 && dr >= 0 ? hc - hgt[x + 7] : -9;
+      if (fl >= 2 || fr >= 2) dir = fl > fr ? -1 : fr > fl ? 1 : Math.random() < .5 ? -1 : 1;
+      else if (wl >= 3 || wr >= 3) dir = wl > wr ? -1 : wr > wl ? 1 : Math.random() < .5 ? -1 : 1;
+      else if ((dl === 1 || dr === 1) && Math.random() < .3) dir = dl === 1 && dr === 1 ? (Math.random() < .5 ? -1 : 1) : dl === 1 ? -1 : 1;
+    }
+    if (!dir) break;
+    x += dir;
+  }
+  if (hgt[x] >= ROWS) {
+    let found = -1, low = ROWS;
+    for (let d = 0, o = Math.random() * COLS | 0; d < COLS; d++) { const a = (o + d) % COLS; if (hgt[a] < low) { low = hgt[a]; found = a; } }
+    if (found < 0) return false;
+    x = found;
+  }
+  cells[x + hgt[x] * COLS] = ci; if (!glOn) drawGrain(x, hgt[x], ci); hgt[x]++; filled++; jarTok += w; cnt[ci]++; cellsDirty = true;
+  return true;
+}
+const maxH = () => { let m = 0; for (let x = 0; x < COLS; x++) if (hgt[x] > m) m = hgt[x]; return m; };
+const shownTok = () => filled >= openCells ? CAP : Math.min(CAP, Math.round(jarTok));
+
+// ── layout: a portrait stall and a 16:9 stall ──
+function layout() {
+  W = innerWidth; H = innerHeight;
+  const land = W / H >= 1.15;
+  s = land ? Math.min(H / 720, W / 1240) : Math.min(W / 390, H / 764);
+  const bw = W / s, av = H / s, cx = bw / 2;
+  dpr = Math.min(devicePixelRatio || 1, 3); if (W * H * dpr * dpr > 6e6) dpr = Math.sqrt(6e6 / (W * H));
+  cv.width = bg.width = Math.round(W * dpr); cv.height = bg.height = Math.round(H * dpr);
+  const cap = tier ? 1.6e6 : 4.5e6; gdpr = W * H * dpr * dpr > cap ? Math.sqrt(cap / (W * H)) : dpr;
+  if (glOn) { glc.width = Math.round(W * gdpr); glc.height = Math.round(H * gdpr); }
+  L = {land, bw, av, fascia: 86, sacks: [], ctrl: []};
+  if (land) {
+    L.sackH = 100; L.sackK = 1.2; L.by = av - 12; L.counterY = av - 118;
+    const jb = L.counterY + 12, kj = L.kj = clamp((jb - 104) / 493, .8, 1.15), x0 = cx - (886 + 232 * kj) / 2;
+    for (let i = 0; i < 7; i++) L.sacks.push(x0 + 28 + i * 70);
+    L.gx = x0 + 510 - 24 * kj; L.gy = jb - 578 * kj; L.sdx = 26;
+    for (let i = 0; i < 3; i++) L.ctrl.push({x: x0 + 538 + 232 * kj + i * 119, y: L.counterY + 38, w: 110, h: 44});
+    L.note = {x: x0 + 238, y: (99 + av - 223) / 2 + 14};
+    L.signX = 40; L.capsX = bw - 104; L.mute = {x: bw - 62, y: 21, w: 44, h: 44};
+  } else {
+    L.sackH = clamp(av - 700, 54, 112); L.sackK = 1; L.by = av - 10;
+    const ticketTop = L.by - L.sackH - 74, cy = ticketTop - 56;
+    L.counterY = cy - 22;
+    const jb = L.counterY + 12, kj = L.kj = clamp((jb - 100) / 450, .5, 1);
+    L.gx = (bw - (280 + 122 * kj)) / 2 + 140 * (1 - kj); L.gy = jb - 578 * kj; L.sdx = 0;
+    for (let i = 0; i < 7; i++) L.sacks.push(cx - 195 + 36 + i * 53);
+    for (let i = 0; i < 3; i++) L.ctrl.push({x: cx - 195 + 21 + i * 119, y: cy, w: 110, h: 44});
+    L.signX = cx - 195 + 17; L.capsX = cx + 195 - 62; L.mute = {x: cx + 195 - 50, y: 21, w: 44, h: 44};
+  }
+  cs = (IW * L.kj * s * dpr) / COLS; csy = cs * CY / CELL;
+  pile.width = Math.ceil(COLS * cs); pile.height = Math.ceil(ROWS * csy);
+  L.mx0 = land ? L.sacks[6] + 36 * L.sackK : 10; L.mx1 = bw - 10;
+  L.sv = L.sacks.map((_, i) => [1 + ((hash(i, 7) & 255) / 255 - .5) * .08, 1 + ((hash(i, 8) & 255) / 255 - .5) * .09, ((hash(i, 9) & 255) / 255 - .5) * .04]);      // each sack: width, height, lean
+  L.scOff = ((bw / 2) % 52 + 52) % 52 - 39; L.lean = L.sacks.map(x => clamp((GX(140) - x) / 260, -1, 1) * .07);
+  loose.length = 0; fly.length = 0; if (!glOn) redrawPile(); paintBg(); paintSack(); placeButtons(); pose = jarPose(); wake();
+}
+const GX = x => L.gx + x * L.kj, GY = y => L.gy + y * L.kj;
+
+function paintBg() {
+  const c = bctx; c.setTransform(s * dpr, 0, 0, s * dpr, 0, 0);
+  c.fillStyle = C.wall; c.fillRect(0, 0, L.bw, L.av);
+  c.fillStyle = C.counter; c.fillRect(0, L.counterY, L.bw, L.av - L.counterY);
+  c.fillStyle = C.counterEdge; c.fillRect(0, L.counterY, L.bw, 5);
+  const off = L.scOff;
+  for (let i = 0, x = off; x < L.bw + 26; x += 26, i++) { c.fillStyle = i % 2 ? C.red : C.cream; c.beginPath(); c.arc(x, L.fascia, 13, 0, 6.2832); c.fill(); }
+  c.fillStyle = C.red; c.fillRect(0, 0, L.bw, L.fascia);
+  c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.font = (L.land ? 62 : 46) + 'px ' + SIGN;
+  const sy = L.land ? 65 : 56;
+  c.fillStyle = C.redDeep; c.fillText('Context Jar', L.signX + 2, sy + 2);
+  c.fillStyle = C.cream; c.fillText('Context Jar', L.signX, sy);
+  c.textAlign = 'right'; c.font = (L.land ? 18 : 15) + 'px ' + HAND;
+  c.fillText('1,000,000 tokens', L.capsX, L.land ? 36 : 38);
+  c.fillText('sold by weight', L.capsX, L.land ? 60 : 58);
+  if (L.note) { c.textAlign = 'center'; c.fillStyle = C.redDeep; c.font = '46px ' + SIGN; c.fillText('one grain = one tweet', L.note.x, L.note.y); }
+  bgDirty = true;
+}
+// one burlap sack body, painted once per layout and reused for all seven
+function paintSack() {
+  const k = s * dpr * L.sackK, sh = L.sackH, c = sctx; sack.width = Math.ceil(64 * k); sack.height = Math.ceil((sh + 18) * k);
+  c.setTransform(k, 0, 0, k, 32 * k, (sh + 8) * k);
+  const body = new Path2D(); body.moveTo(-23, -sh); body.quadraticCurveTo(-27, -sh / 2, -22, 0); body.quadraticCurveTo(0, 6, 22, 0); body.quadraticCurveTo(27, -sh / 2, 23, -sh); body.closePath();
+  c.fillStyle = C.burlap; c.fill(body);
+  c.save(); c.clip(body);
+  c.save(); c.scale(.75, .75); c.fillStyle = c.createPattern(weave, 'repeat'); c.fillRect(-60, -(sh + 20) / .75, 120, (sh + 40) / .75); c.restore();
+  let g = c.createLinearGradient(-26, 0, 26, 0); g.addColorStop(0, 'rgba(255,244,218,.34)'); g.addColorStop(.42, 'rgba(255,244,218,0)'); g.addColorStop(1, 'rgba(70,40,5,.34)'); c.fillStyle = g; c.fillRect(-30, -sh - 5, 60, sh + 15);
+  g = c.createLinearGradient(0, -28, 0, 4); g.addColorStop(0, 'rgba(70,40,5,0)'); g.addColorStop(1, 'rgba(70,40,5,.28)'); c.fillStyle = g; c.fillRect(-30, -28, 60, 36);
+  c.restore();
+  c.strokeStyle = C.burlapDark; c.lineWidth = 1.2; c.setLineDash([3, 2.6]); c.beginPath(); c.moveTo(15, -sh + 9); c.quadraticCurveTo(19.5, -sh / 2, 15, -5); c.stroke();
+  c.beginPath(); c.moveTo(-17, -5); c.quadraticCurveTo(0, -.5, 13, -5); c.stroke(); c.setLineDash([]);
+  c.strokeStyle = 'rgba(255,244,218,.4)'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(-16, -sh + 12); c.quadraticCurveTo(-19, -sh / 2, -15, -14); c.stroke();
+  c.strokeStyle = C.burlapDark; c.lineWidth = 1.5; c.stroke(body);
+  // what each sack holds: a small heap of its own grains, lit from the upper left
+  ITEMS.forEach((it, i) => { const h = heaps[i], x = h.getContext('2d'); h.width = Math.ceil(52 * k); h.height = Math.ceil(30 * k); x.setTransform(k, 0, 0, k, 26 * k, 26 * k);
+    x.fillStyle = it.shades[2]; x.beginPath(); x.moveTo(-21, 4); x.quadraticCurveTo(0, -40, 21, 4); x.closePath(); x.fill(); x.fillStyle = 'rgba(30,15,8,.28)'; x.fill();
+    for (let r = 6; r >= -1; r--) { const y = -r * 2.9 + 1, hw = 19.5 * Math.sqrt(Math.max(0, 1 - (r + .6) / 7.6)), n = Math.max(1, Math.round(hw * 2 / 3.7));
+      for (let j = 0; j <= n; j++) { const hs = hash(i * 53 + r * 7 + 40, j), bx = (n ? -hw + 2 * hw * j / n : 0) + ((hs & 255) / 255 - .5) * 1.5 + (r & 1) * 1.2, by = y + ((hs >> 8 & 255) / 255 - .5) * 1.2;
+        x.fillStyle = it.shades[hs >> 16 & 3]; x.beginPath(); x.arc(bx, by, 2.25, 0, 6.2832); x.fill(); x.fillStyle = 'rgba(30,15,8,.3)'; x.fill();
+        x.fillStyle = it.shades[hs >> 16 & 3]; x.beginPath(); x.arc(bx - .35, by - .4, 1.8, 0, 6.2832); x.fill();
+        x.fillStyle = 'rgba(255,255,255,.42)'; x.beginPath(); x.arc(bx - .85, by - .95, .6, 0, 6.2832); x.fill(); } } });
+}
+
+// ── light, glass and grains in WebGL; the 2D painter further down stays as the fallback ──
+const glc = document.getElementById('gl'), FORCE = (/q(\d)/.exec(location.hash) || [])[1];
+let gl = null, glOn = false, tier = FORCE ? +FORCE : 0, gdpr = 1, P = null, B = null, cellsDirty = true, bgDirty = true, pose = null;
+let lightT = 0, flash = 0, hot = 0, glint = -9, shx = 0, shy = 0, fn = 0, sn = 0;
+const glow = [0, 0, 0, 0], JM = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), IDM = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+const fb = new Float32Array(7 * 7000), sb = new Float32Array(9 * 6 * 48), tagDy = [0, 0, 0], tagDim = [0, 0, 0], tagHold = [0, 0, 0];
+const F = v => { const t = '' + Math.round(v * 1e5) / 1e5; return t.indexOf('.') < 0 ? t + '.' : t; };
+const HEAD = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
+const SDF = 'float sdB(vec2 p,vec2 c,vec2 h,float r){vec2 q=abs(p-c)-h+r;return min(max(q.x,q.y),0.)+length(max(q,0.))-r;}' +
+  'float sdJar(vec2 p){p-=vec2(140.,364.);float r=p.y>0.?28.:22.;vec2 q=abs(p)-vec2(116.,214.)+r;return min(max(q.x,q.y),0.)+length(max(q,0.))-r;}';
+const VXF = 'uniform mat3 uM;uniform vec4 uV;vec4 clip(vec2 a){vec2 b=(uM*vec3(a,1.)).xy;return vec4((b+uV.zw)*uV.xy+vec2(-1.,1.),0.,1.);}';
+const SRC = {
+  bgV: 'attribute vec2 aPos;varying vec2 vUv;void main(){vUv=aPos*.5+.5;gl_Position=vec4(aPos,0.,1.);}',
+  // the painted stall, lit: afternoon sun from the upper left, the valance's swaying shadow, the jar's coloured glow
+  bgF: `uniform sampler2D uBg;uniform vec2 uRes,uShake;uniform vec4 uGeo,uJar,uFx;uniform vec3 uGlow;uniform float uHot;uniform vec2 uMouth;varying vec2 vUv;
+float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+void main(){
+  vec2 p=vec2(vUv.x,1.-vUv.y)*uRes-uShake;
+  vec3 col=texture2D(uBg,clamp(p/uRes,0.,1.)).rgb;
+  float fas=uGeo.x,cty=uGeo.y;
+  float sun=1.-clamp(dot(p/uRes,vec2(.6,.4)),0.,1.);
+  float xs=mod(p.x-uGeo.z+13.,26.)-13.;
+  bool cloth=p.y<=fas||length(vec2(xs,p.y-fas))<13.3;
+  vec2 jd=p-uJar.xy;
+  if(cloth){
+    col*=.92+.13*sun+.03*sin(p.x*.085+uGeo.w*.6);
+    col*=1.-.12*smoothstep(fas-12.,fas+13.,p.y);
+  }else if(p.y<cty){
+    col*=.90+.20*sun;
+    vec2 q=p-vec2(uFx.x+11.,fas+27.+uFx.y);
+    float xq=mod(q.x-uGeo.z+13.,26.)-13.;
+    float d=min(length(vec2(xq,q.y))-14.,q.y);
+    float sh=1.-smoothstep(-6.,10.,d);
+    col*=mix(vec3(1.),vec3(.80,.68,.72),sh*.9);
+    if(uFx.w>.5){float w=p.x-p.y*.6-uRes.x*.08-uFx.x*2.;col*=1.+.075*smoothstep(0.,46.,w)*(1.-smoothstep(170.,240.,w))*(1.-sh);}
+    vec2 g=jd/(vec2(200.,240.)*uJar.z);
+    col+=uGlow*uJar.w*.42*exp(-dot(g,g)*1.5)*(1.-.5*sh);
+  }else{
+    float t=(p.y-cty)/max(uRes.y-cty,1.);
+    col*=(1.10-.26*t)*(.94+.10*sun);
+    col+=vec3(.05,.09,.06)*(1.-smoothstep(0.,4.,p.y-cty-5.))*step(cty+5.,p.y);
+    vec2 g=(p-vec2(uJar.x,cty+10.))/(vec2(230.,58.)*uJar.z);
+    col+=uGlow*uJar.w*.34*exp(-dot(g,g)*1.4);
+  }
+  vec2 f=jd/(vec2(260.,300.)*uJar.z);
+  float near=exp(-dot(f,f)*1.3);
+  vec2 m=(p-uMouth)/(vec2(190.,130.)*uJar.z);
+  col*=1.-.32*uHot*(1.-near);
+  col+=vec3(1.,.94,.78)*uFx.z*(.55*near+.8*exp(-dot(m,m)*2.));
+  col+=(hash(gl_FragCoord.xy)-.5)/255.;
+  gl_FragColor=vec4(col,1.);
+}`,
+  shV: 'attribute vec2 aPos,aLoc,aHalf;attribute vec3 aPar;varying vec2 vLoc,vHalf;varying vec3 vPar;' + VXF + 'void main(){vLoc=aLoc;vHalf=aHalf;vPar=aPar;gl_Position=clip(aPos);}',
+  shF: 'varying vec2 vLoc,vHalf;varying vec3 vPar;' + SDF + 'void main(){float a=vPar.z*(1.-smoothstep(-vPar.y,vPar.y,sdB(vLoc,vec2(0.),vHalf,vPar.x)));gl_FragColor=vec4(vec3(.11,.06,.04)*a,a);}',
+  jarV: 'attribute vec2 aPos;varying vec2 vL;' + VXF + 'void main(){vL=aPos;gl_Position=clip(aPos);}',
+  // inside the jar: the glass body, then every grain as a lit bead read from the cell texture
+  jarF: `uniform sampler2D uCells,uPal;uniform vec4 uP;varying vec2 vL;
+const float IX=${F(IX)},IW=${F(IW)},CELL=${F(CELL)},IBOT=${F(IBOT)},CY=${F(CY)},RAT=${F(CY / CELL)};
+${SDF}
+float h1(vec2 c){return fract(sin(dot(c,vec2(127.1,311.7)))*43758.5453);}
+float cell(vec2 c){if(c.x<0.||c.y<0.||c.x>88.5||c.y>160.5)return 0.;return floor(texture2D(uCells,(c+.5)/vec2(89.,161.)).r*255.+.5);}
+vec3 pal(float id,float row){return texture2D(uPal,vec2((id+.5)/16.,(row+.5)/2.)).rgb;}
+void main(){
+  float d=sdJar(vL);
+  float ins=1.-smoothstep(-.8,.8,d);
+  if(ins<=0.)discard;
+  float ta=.2+.2*smoothstep(-18.,0.,d);
+  vec4 o=vec4(vec3(1.,.94,.76)*ta,ta*.45);
+  vec2 f=vec2((vL.x-IX)/CELL,(IBOT-vL.y)/(CY*uP.x));
+  if(f.x>=0.&&f.x<89.&&f.y>=0.&&f.y<161.&&uP.y>0.){
+    vec2 c0=floor(f),fr=f-c0;
+    float id0=cell(c0);
+    vec4 pc=vec4(0.);
+    {
+      vec2 sg=vec2(fr.x>.5?1.:-1.,fr.y>.5?1.:-1.);
+      float best=9.;vec3 un=vec3(0.);float hu=0.;
+      for(int i=0;i<4;i++){
+        vec2 c=c0+vec2((i==1||i==3)?sg.x:0.,i>1?sg.y:0.);
+        float id=i==0?id0:cell(c);
+        if(id>.5){
+          float ha=h1(c),hb=h1(c+17.3),pr=step(7.5,id);
+          float rs=(mod(c.y,2.)-.5)*.34;
+          vec2 du=(f-c-.5-vec2(rs,0.))*vec2(1.,RAT*uP.x);
+          if(hu<.5&&dot(du,du)<.56){hu=1.;un=pal(id,1.)*mix(1.,.8,pr);}
+          vec2 dv=(f-(c+.5+vec2(rs,0.)+(vec2(ha,hb)-.5)*mix(.34,.2,pr)))*vec2(mix(1.,.92,pr),RAT*uP.x*mix(1.,1.35,pr))/(.54+.12*fract(ha*13.));
+          float r2=dot(dv,dv);
+          if(r2<1.&&r2<best){
+            best=r2;
+            float z=sqrt(1.-r2);
+            vec3 n=vec3(dv.x,-dv.y,z);
+            vec3 k=pal(id,0.)*(.86+.3*fract(ha*7.))*(.52+.6*max(dot(n,vec3(-.42,-.52,.74)),0.));
+            k+=pow(max(dot(n,vec3(-.24,-.3,.92)),0.),26.)*mix(.45,.16,pr);
+            k*=mix(.62,1.,smoothstep(0.,.5,z));
+            pc=vec4(k,smoothstep(1.,.8,r2));
+          }
+        }
+      }
+      pc=vec4(mix(un,pc.rgb,pc.a),max(pc.a,hu));
+    }
+    if(pc.a>0.){
+      float up=cell(c0+vec2(0.,1.))+cell(c0+vec2(0.,2.));
+      pc.rgb*=up<.5?1.16:1.;
+      pc.rgb*=(1.06-.16*(vL.x-IX)/IW)*mix(.74,1.,smoothstep(8.,24.,-d));
+      pc.rgb+=uP.z*.10;
+      vec2 qi=vL-vec2(140.,363.);float ri=qi.y>0.?27.:14.;vec2 qq=abs(qi)-vec2(107.,207.5)+ri;
+      pc.a*=uP.y*(1.-smoothstep(-1.,.8,min(max(qq.x,qq.y),0.)+length(max(qq,0.))-ri));
+      o=vec4(pc.rgb*pc.a+o.rgb*(1.-pc.a),pc.a+o.a*(1.-pc.a));
+    }
+  }
+  gl_FragColor=o*ins;
+}`,
+  // the front of the glass: tamper, thickness, streaks, the travelling glint, the overflow flash, lid and gasket
+  glassF: `uniform vec4 uG;uniform vec2 uG2;varying vec2 vL;
+${SDF}
+vec4 over(vec4 o,vec3 c,float a){return vec4(c*a+o.rgb*(1.-a),a+o.a*(1.-a));}
+float spk(vec2 p,vec2 c,float ph){vec2 q=abs(p-c);return uG.z*(.6+.4*sin(uG.x*13.+ph))*(exp(-dot(q,q)/26.)+.75*exp(-q.x*.9-q.y*.11)+.75*exp(-q.y*.9-q.x*.11));}
+void main(){
+  vec2 p=vL;vec4 o=vec4(0.);
+  float d=sdJar(p);
+  float ins=1.-smoothstep(-.8,.8,d);
+  if(uG.w>-500.&&p.y>uG2.x){
+    vec3 en=vec3(.122,.235,.533);
+    o=over(o,vec3(.11,.06,.04),ins*.34*step(uG.w+11.,p.y)*(1.-smoothstep(0.,18.,p.y-uG.w-12.))*(1.-smoothstep(97.,108.,abs(p.x-140.))));
+    float rod=max(abs(p.x-140.)-5.,p.y-uG.w-2.),rx=(p.x-137.6)/1.2;
+    o=over(o,en*(1.3-.55*smoothstep(-5.,5.,p.x-140.))+.3*exp(-rx*rx),1.-smoothstep(-.6,.6,rod));
+    float pl=sdB(p,vec2(140.,uG.w+4.),vec2(104.,8.),4.5);
+    vec3 pc=en*mix(1.45,.78,smoothstep(uG.w-4.,uG.w+12.,p.y));
+    pc+=.34*(1.-smoothstep(0.,1.4,abs(p.y-uG.w+1.4)))*step(abs(p.x-140.),97.);
+    pc=mix(pc,en*.5,smoothstep(-1.8,-.5,pl));
+    o=over(o,pc,1.-smoothstep(-.6,.6,pl));
+  }
+  float th=smoothstep(-12.,0.,d)*ins;
+  o=over(o,vec3(1.),th*th*.30);
+  o=over(o,vec3(1.,.98,.9),ins*(1.-smoothstep(24.,120.,p.x))*.10);
+  float s1=1.-smoothstep(-1.5,1.5,sdB(p,vec2(40.5,356.),vec2(4.5,170.),4.5));
+  o=over(o,vec3(1.),s1*(.46+.05*sin(uG.x*.8))*mix(1.,.5,smoothstep(186.,526.,p.y)));
+  o=over(o,vec3(1.),(1.-smoothstep(-1.,1.,sdB(p,vec2(51.75,275.),vec2(1.75,75.),1.75)))*.36);
+  o=over(o,vec3(1.),(1.-smoothstep(-1.5,1.5,sdB(p,vec2(240.5,335.),vec2(2.5,125.),2.5)))*.24);
+  o=over(o,vec3(1.),(1.-smoothstep(-1.,1.,sdB(p,vec2(140.,573.5),vec2(86.,1.2),1.2)))*.3);
+  float w=(p.x-24.)+(p.y-150.)*.5+sin(uG.x*.5)*3.;
+  o=over(o,vec3(1.),ins*(smoothstep(58.,74.,w)*(1.-smoothstep(104.,120.,w))+.6*smoothstep(130.,137.,w)*(1.-smoothstep(147.,154.,w)))*(1.-smoothstep(240.,470.,p.y))*.15);
+  vec2 sp=(p-vec2(41.,171.))/vec2(5.,9.);
+  o=over(o,vec3(1.),exp(-dot(sp,sp))*(.6+.12*sin(uG.x*1.3)));
+  float u=(p.x-24.)/232.*.7+(p.y-150.)/428.*.3,ga=(u-uG.y)/.06,gb=(u-uG.y+.13)/.025;
+  o=over(o,vec3(1.),ins*(exp(-ga*ga)+.5*exp(-gb*gb))*.5);
+  float fy=(p.y-150.)/120.;
+  o=over(o,vec3(1.,.96,.82),ins*uG.z*min(1.,.1+.9*exp(-fy*fy)+.5*smoothstep(-14.,0.,d)));
+  o=over(o,vec3(1.),min(1.,spk(p,vec2(54.,196.),0.)+spk(p,vec2(231.,236.),2.1)+spk(p,vec2(72.,428.),4.)+spk(p,vec2(214.,516.),1.2)+spk(p,vec2(150.,168.),3.1)));
+  float lit=clamp(.75-(p.x-140.)/400.-(p.y-364.)/900.,0.,1.);
+  o=over(o,vec3(1.),(1.-smoothstep(1.1,2.3,abs(d)))*min(1.,.5+.5*lit+uG.z*.4));
+  float dl=sdB(p,vec2(140.,139.),vec2(104.,11.),9.),li=1.-smoothstep(-.8,.8,dl);
+  o=over(o,mix(vec3(1.,.95,.80),vec3(1.,.87,.60),smoothstep(128.,150.,p.y)),li*.62);
+  o=over(o,vec3(1.),li*(1.-smoothstep(0.,2.6,abs(p.y-133.)))*.5*step(abs(p.x-140.),92.));
+  o=over(o,vec3(1.),1.-smoothstep(1.1,2.3,abs(dl)));
+  o=over(o,mix(vec3(1.,.54,.22),vec3(.88,.32,.05),smoothstep(147.,154.,p.y)),1.-smoothstep(-.7,.7,sdB(p,vec2(140.,150.5),vec2(98.,3.5),3.5)));
+  gl_FragColor=o;
+}`,
+  ptV: 'attribute vec2 aPos;attribute float aSize;attribute vec4 aCol;uniform float uPx;varying vec4 vCol;varying float vSz;' + VXF +
+    'void main(){gl_Position=clip(aPos);gl_PointSize=vSz=aSize*uPx;vCol=aCol;}',
+  // one grain: a small glossy bead lit from the upper left; uS.x switches to a soft dust puff
+  ptF: `uniform vec2 uS;varying vec4 vCol;varying float vSz;
+void main(){
+  vec2 q=gl_PointCoord*2.-1.;float r2=dot(q,q);
+  if(r2>1.)discard;
+  if(uS.x>.5){float a=vCol.a*(1.-r2)*(1.-r2);gl_FragColor=vec4(vCol.rgb*a,a);return;}
+  float z=sqrt(1.-r2);vec3 n=vec3(q,z);
+  vec3 c=vCol.rgb*(.5+.62*max(dot(n,vec3(-.42,-.52,.74)),0.))+pow(max(dot(n,vec3(-.24,-.3,.92)),0.),22.)*.55;
+  c*=mix(.58,1.,smoothstep(0.,.45,z));
+  c+=uS.y*.32;
+  float a=vCol.a*clamp((1.-sqrt(r2))*vSz*.5,0.,1.);
+  gl_FragColor=vec4(c*a,a);
+}`,
+};
+function glInit() {
+  try { gl = glc.getContext('webgl', {alpha: false, antialias: false, depth: false, stencil: false, failIfMajorPerformanceCaveat: true}); } catch (e) { gl = null; }
+  if (!gl) return false;
+  const g = gl, prog = (vs, fs) => {
+    const p = g.createProgram();
+    for (const [type, src] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, HEAD + fs]]) { const sh = g.createShader(type); g.shaderSource(sh, src); g.compileShader(sh);
+      if (!g.getShaderParameter(sh, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(sh)); g.attachShader(p, sh); }
+    g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p));
+    const o = {p, u: {}, a: {}};
+    for (let i = g.getProgramParameter(p, g.ACTIVE_UNIFORMS) - 1; i >= 0; i--) { const n = g.getActiveUniform(p, i).name; o.u[n] = g.getUniformLocation(p, n); }
+    for (let i = g.getProgramParameter(p, g.ACTIVE_ATTRIBUTES) - 1; i >= 0; i--) { const n = g.getActiveAttrib(p, i).name; o.a[n] = g.getAttribLocation(p, n); }
+    return o;
+  };
+  try { P = {bg: prog(SRC.bgV, SRC.bgF), sh: prog(SRC.shV, SRC.shF), jar: prog(SRC.jarV, SRC.jarF), glass: prog(SRC.jarV, SRC.glassF), pt: prog(SRC.ptV, SRC.ptF)}; }
+  catch (e) { console.warn('Context Jar: WebGL off, drawing in 2D.', e); return false; }
+  const buf = data => { const b = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, b); if (data) g.bufferData(g.ARRAY_BUFFER, new Float32Array(data), g.STATIC_DRAW); return b; };
+  B = {quad: buf([-1, -1, 1, -1, -1, 1, 1, 1]), jar: buf([16, 140, 264, 140, 16, 586, 264, 586]), dyn: buf()};
+  const tex = (unit, filter) => { g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_2D, g.createTexture());
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, filter); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, filter);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE); };
+  g.pixelStorei(g.UNPACK_ALIGNMENT, 1);
+  tex(0, g.LINEAR); tex(1, g.NEAREST); tex(2, g.NEAREST);
+  const pal = new Uint8Array(16 * 2 * 4), put = (i, row, c) => pal.set([c[0], c[1], c[2], 255], (row * 16 + i) * 4);
+  ITEMS.forEach(it => { const a = hx(it.color); put(it.ci, 0, a); put(it.ci + 7, 0, mixA(a, .18, 0)); put(it.ci, 1, it.underA); put(it.ci + 7, 1, it.underA); });
+  g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 16, 2, 0, g.RGBA, g.UNSIGNED_BYTE, pal);
+  g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+  glc.addEventListener('webglcontextlost', e => { e.preventDefault(); gl = null; setTier(2); });
+  return true;
+}
+function attrs(p, stride, spec) {
+  for (let i = 0; i < 6; i++) gl.disableVertexAttribArray(i);
+  for (const [n, size, off] of spec) { const l = p.a[n]; if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, stride * 4, off * 4); } }
+}
+function pt(x, y, size, c, sh, a) { if (fn >= 7000) return; const o = fn++ * 7; fb[o] = x; fb[o + 1] = y; fb[o + 2] = size; fb[o + 3] = c[0] * sh; fb[o + 4] = c[1] * sh; fb[o + 5] = c[2] * sh; fb[o + 6] = a; }
+function flush(M, soft) {
+  if (!fn) return; const g = gl, p = P.pt;
+  g.useProgram(p.p); g.bindBuffer(g.ARRAY_BUFFER, B.dyn); g.bufferData(g.ARRAY_BUFFER, fb.subarray(0, fn * 7), g.DYNAMIC_DRAW);
+  attrs(p, 7, [['aPos', 2, 0], ['aSize', 1, 2], ['aCol', 4, 3]]);
+  g.uniformMatrix3fv(p.u.uM, false, M); g.uniform4f(p.u.uV, 2 / L.bw, -2 / L.av, shx, shy); g.uniform1f(p.u.uPx, s * gdpr); g.uniform2f(p.u.uS, soft, hot);
+  g.drawArrays(g.POINTS, 0, fn); fn = 0;
+}
+const QX = [0, 1, 0, 0, 1, 1], QY = [0, 0, 1, 1, 0, 1];
+function shadow(cx, cy, hw, hh, r, soft, a) {
+  if (sn >= 48 || a <= 0) return; const m = soft + 1;
+  for (let i = 0; i < 6; i++) { const lx = (QX[i] * 2 - 1) * (hw + m), ly = (QY[i] * 2 - 1) * (hh + m), o = (sn * 6 + i) * 9;
+    sb[o] = cx + lx; sb[o + 1] = cy + ly; sb[o + 2] = lx; sb[o + 3] = ly; sb[o + 4] = hw; sb[o + 5] = hh; sb[o + 6] = Math.min(r, hw, hh); sb[o + 7] = soft; sb[o + 8] = a; }
+  sn++;
+}
+const DUSTC = [1, .96, .85], mX = m => GX(140) + ((m.c - 120) * 3 + (m.r & 1) * 1.5 + (m.j - .5) * 2.4) * L.kj, mY = m => L.counterY + 15 - (m.r * 2.5 + 1.6 + (m.j * 7 % 1) * .8) * L.kj;
+function drawGL() {
+  const g = gl, k = L.kj, po = pose, vx = 2 / L.bw, vy = -2 / L.av;
+  g.viewport(0, 0, glc.width, glc.height);
+  if (bgDirty) { bgDirty = false; g.activeTexture(g.TEXTURE0); g.texImage2D(g.TEXTURE_2D, 0, g.RGB, g.RGB, g.UNSIGNED_BYTE, bg); }
+  if (cellsDirty) { cellsDirty = false; g.activeTexture(g.TEXTURE1); g.texImage2D(g.TEXTURE_2D, 0, g.LUMINANCE, COLS, ROWS, 0, g.LUMINANCE, g.UNSIGNED_BYTE, cells); }
+  // where the jar stands this frame: spring squash about its foot, then the tip-out turn
+  const sx = 1 + jarSp.p * .02, sy = 1 - jarSp.p * .03, co = Math.cos(po.rot), si = Math.sin(po.rot);
+  const xf = (x, y) => { x = 140 + (x - 140) * sx; y = 578 + (y - 578) * sy; return [L.gx + k * (140 + co * (x - 140) - si * (y - 353)), L.gy + k * (353 - po.lift + si * (x - 140) + co * (y - 353))]; };
+  const o = xf(0, 0), ex = xf(1, 0), ey = xf(0, 1);
+  JM[0] = ex[0] - o[0]; JM[1] = ex[1] - o[1]; JM[3] = ey[0] - o[0]; JM[4] = ey[1] - o[1]; JM[6] = o[0]; JM[7] = o[1];
+  // 1. the stall, lit
+  let p = P.bg; g.disable(g.BLEND); g.useProgram(p.p); g.bindBuffer(g.ARRAY_BUFFER, B.quad); attrs(p, 2, [['aPos', 2, 0]]);
+  g.uniform1i(p.u.uBg, 0); g.uniform2f(p.u.uRes, L.bw, L.av); g.uniform2f(p.u.uShake, shx, shy); g.uniform4f(p.u.uGeo, L.fascia, L.counterY, L.scOff, reduced ? 0 : lightT);
+  g.uniform4f(p.u.uJar, GX(140), GY(IBOT - filled / openCells * IH * .5), k, glow[3]); g.uniform3f(p.u.uGlow, glow[0], glow[1], glow[2]); g.uniform1f(p.u.uHot, hot); g.uniform2f(p.u.uMouth, GX(140), GY(150));
+  g.uniform4f(p.u.uFx, reduced ? 0 : Math.sin(lightT * .7) * 3.5 + Math.sin(lightT * 1.9) * 1.2, reduced ? 0 : Math.sin(lightT * .9 + 1) * 2, Math.min(1, flash), L.land ? 1 : 0);
+  g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+  // 2. soft shadows under everything the 2D layer draws
+  g.enable(g.BLEND); sn = 0;
+  const scx = 322 + L.sdx, sk = L.sackK, sh = L.sackH, up = 1 - po.lift / 30;
+  shadow(GX(140) + 14 * k, GY(364) + 6 * k, 112 * k, 208 * k, 26 * k, 20 * k, .12 * (.4 + .6 * up));
+  shadow(GX(140), GY(581), (122 - po.lift * .5) * k, 8 * k, 8 * k, 5 * k, .18 + .2 * up);
+  shadow(GX(scx) + 5 * k, GY(236) + 7 * k, 54 * k, 54 * k, 54 * k, 7 * k, .3);
+  shadow(GX(scx + 2) + 4 * k, GY(292 + paper.p / 2) + 5 * k, 52 * k, paper.p / 2 * k, 2, 6 * k, .22);
+  shadow(GX(184) + 8 * k, GY(124) + 13 * k, 44 * k, 13 * k, 13 * k, 9 * k, .14);
+  for (let sd = -1; sd < 2; sd += 2) { let a = 999, b = -1, n = 0; for (let c = sd < 0 ? 0 : 160; c <= (sd < 0 ? 80 : 240); c++) if (mh[c]) { n += mh[c]; if (c < a) a = c; b = c; }
+    if (n) shadow(GX(140) + ((a + b) / 2 - 120) * 3 * k + 3 * k, L.counterY + 16, ((b - a) / 2 * 3 + 6) * k, 4 * k, 4 * k, 5 * k, Math.min(.34, .08 + n * .004)); }
+  L.ctrl.forEach((r, i) => { const lf = Math.max(0, -tagDy[i]); shadow(r.x + r.w / 2 + 1 + lf * .5, r.y + r.h / 2 + 4 + lf, r.w / 2, r.h / 2, 6, 4 + lf * 1.5, .42 - lf * .03); });
+  L.sacks.forEach((x, i) => { const lf = 5 * hov[i].p + tkt[i].p;
+    shadow(x + 9 * sk, L.by - sh * sk * .5, 21 * sk, sh * sk * .5, 8, 9 * sk, .22); shadow(x, L.by + 1, 27 * sk, 5 * sk, 5 * sk, 4 * sk, .4);
+    shadow(x + 3 + lf * .3, L.by - (sh * L.sv[i][1] + 56.5 + lf) * sk + 4 + lf * .4, 23 * sk, 19.5 * sk, 3, 4 + lf * .4, .2); });
+  p = P.sh; g.useProgram(p.p); g.bindBuffer(g.ARRAY_BUFFER, B.dyn); g.bufferData(g.ARRAY_BUFFER, sb.subarray(0, sn * 54), g.DYNAMIC_DRAW);
+  attrs(p, 9, [['aPos', 2, 0], ['aLoc', 2, 2], ['aHalf', 2, 4], ['aPar', 3, 6]]);
+  g.uniformMatrix3fv(p.u.uM, false, IDM); g.uniform4f(p.u.uV, vx, vy, shx, shy); g.drawArrays(g.TRIANGLES, 0, sn * 6);
+  // 3. inside the jar
+  p = P.jar; g.useProgram(p.p); g.bindBuffer(g.ARRAY_BUFFER, B.jar); attrs(p, 2, [['aPos', 2, 0]]);
+  g.uniformMatrix3fv(p.u.uM, false, JM); g.uniform4f(p.u.uV, vx, vy, shx, shy); g.uniform1i(p.u.uCells, 1); g.uniform1i(p.u.uPal, 2); g.uniform4f(p.u.uP, po.sq, po.alpha, hot, 0);
+  g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+  for (let i = 0; i < stream.length; i++) { const q = stream[i]; pt(q.x, q.y, 3.7 * k, ITEMS[q.ci - 1].rgb, q.sh, 1); }
+  flush(JM, 0);
+  for (const d of dust) { const f = d.life / d.max; pt(d.x, d.y, d.size * (.5 + f) * k, DUSTC, 1, .34 * (1 - f)); }
+  flush(JM, 1);
+  // 4. the front of the glass
+  p = P.glass; const top = po.ty === null ? 110 : Math.min(110, (L.fascia + 13 - L.gy) / k);
+  fb[0] = 16; fb[1] = top; fb[2] = 264; fb[3] = top; fb[4] = 16; fb[5] = 586; fb[6] = 264; fb[7] = 586;
+  g.useProgram(p.p); g.bindBuffer(g.ARRAY_BUFFER, B.dyn); g.bufferData(g.ARRAY_BUFFER, fb.subarray(0, 8), g.DYNAMIC_DRAW); attrs(p, 2, [['aPos', 2, 0]]);
+  g.uniformMatrix3fv(p.u.uM, false, JM); g.uniform4f(p.u.uV, vx, vy, shx, shy);
+  g.uniform4f(p.u.uG, reduced ? 0 : lightT, glint, Math.min(1, flash), po.ty === null ? -999 : po.ty); g.uniform2f(p.u.uG2, (L.fascia + 13 - L.gy) / k, 0);
+  g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+  // 5. grains in front of the glass: the spill, the mound on the counter, the little flourishes
+  for (const m of mound) pt(mX(m), mY(m), 3.6 * k, ITEMS[m.ci - 1].rgb, .85 + m.j * .3, 1);
+  for (let i = 0; i < loose.length; i++) { const q = loose[i]; pt(q.x, q.y, 3.6 * k, ITEMS[q.ci - 1].rgb, q.sh, q.rest > .9 ? Math.max(0, 1 - (q.rest - .9) / .6) : 1); }
+  for (const q of fly) pt(q.x, q.y, 3.6 * k, ITEMS[q.ci - 1].rgb, q.sh, 1);
+  flush(IDM, 0);
+}
+// frames steadily over 20 ms: lower the WebGL resolution, then fall back to 2D; if nothing helps the cap is outside (a 30 Hz display mode) and full quality returns
+let ema = 16, slowN = 0, probing = 0, perfLock = !!FORCE;
+function setTier(t) { tier = t; glOn = !!gl && t < 2; glc.style.display = glOn ? '' : 'none'; ema = 16; slowN = 0; if (L) layout(); }
+function perf(ms) {
+  if (perfLock || ms > 100) return;
+  ema += (ms - ema) * .08; slowN = ema > 21 ? slowN + 1 : 0;
+  if (!probing) { if (slowN > 90 && tier < 2) { probing = 1; setTier(tier + 1); } return; }
+  if (++probing < 110) return;
+  if (ema <= 21) probing = 0; else if (tier < 2) { probing = 1; setTier(tier + 1); } else { probing = 0; perfLock = true; setTier(gl ? 0 : 2); }
+}
+
+// ── buttons: real DOM targets over the painted stall ──
+const ui = document.getElementById('ui'), statusEl = document.getElementById('status');
+const mk = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', label);
+  b.addEventListener('click', e => { e.preventDefault(); first(); fn(); wake(); }); ui.appendChild(b); return b; };
+const itemBtns = ITEMS.map(it => mk('Pour ' + it.aria, () => pour(it)));
+const ctrlBtns = [mk('Tamp down: compact what is in the jar', () => ctrlDo(0)), mk('Tip out: empty the jar', () => ctrlDo(1)), mk('Copy a line about my jar', () => ctrlDo(2))];
+function ctrlDo(i) { if ((i === 0 ? tamp() : i === 1 ? tip() : copy()) === false) return; gest[i] = 0; if (i === 2 && !reduced) slips.push({t: 0}); }
+const muteBtn = mk('Sound on or off', toggleMute);
+function placeButtons() {
+  const put = (b, x, y, w, h) => { b.style.left = x * s + 'px'; b.style.top = y * s + 'px'; b.style.width = w * s + 'px'; b.style.height = h * s + 'px'; };
+  const k = L.sackK, top = L.by - (L.sackH + 78) * k;
+  itemBtns.forEach((b, i) => put(b, L.sacks[i] - 26 * k, top, 52 * k, L.by - top));
+  ctrlBtns.forEach((b, i) => put(b, L.ctrl[i].x, L.ctrl[i].y, L.ctrl[i].w, L.ctrl[i].h));
+  put(muteBtn, L.mute.x, L.mute.y, L.mute.w, L.mute.h);
+}
+
+// ── sound: everything synthesized ──
+let AC = null, master, pourGain, pourFilt, spillGain, noiseBuf, muted = false, lastTick = 0;
+function first() {
+  everTapped = true;
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  const Ctor = window.AudioContext || window.webkitAudioContext; if (!Ctor) return;
+  AC = new Ctor(); master = AC.createGain(); master.gain.value = muted ? 0 : .9; master.connect(AC.destination);
+  const buf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  noiseBuf = buf; const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
+  pourFilt = AC.createBiquadFilter(); pourFilt.type = 'bandpass'; pourFilt.frequency.value = 1200; pourFilt.Q.value = .7;
+  pourGain = AC.createGain(); pourGain.gain.value = 0; src.connect(pourFilt); pourFilt.connect(pourGain); pourGain.connect(master);
+  const hp = AC.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 4200;
+  spillGain = AC.createGain(); spillGain.gain.value = 0; src.connect(hp); hp.connect(spillGain); spillGain.connect(master);
+  src.start();
+}
+function tone(f0, f1, dur, vol, type) {
+  if (!AC) return; const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type || 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0008, t + dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .02);
+}
+const tick = () => { const n = performance.now(); if (n - lastTick > 45) { lastTick = n; tone(1500 + Math.random() * 900, 700, .05, .09, 'triangle'); } };
+const thud = v => { tone(150, 42, .22, .8 * v); tone(90, 30, .3, .5 * v, 'triangle'); };
+const ping = () => { tone(2093, 2075, .9, .13); tone(3140, 3118, .5, .06); tone(4699, 4660, .3, .035); };
+function puff(v) {
+  if (!AC) return; const t = AC.currentTime, src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  src.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(180, t + .3);
+  g.gain.setValueAtTime(.5 * v, t); g.gain.exponentialRampToValueAtTime(.001, t + .34); src.connect(f); f.connect(g); g.connect(master); src.start(t, Math.random()); src.stop(t + .36);
+}
+const hoverTick = () => { if (AC && AC.state === 'running') tone(1700, 1300, .035, .04, 'triangle'); };
+const buzz = p => { if (!reduced && navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} };
+function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : .9; if (!muted) tone(660, 990, .09, .15); }
+
+// ── pouring ──
+const pours = [], stream = [], loose = [];
+const spring = (o, target, k, c, dt) => { o.t = target; o.v += ((target - o.p) * k - o.v * c) * dt; o.p += o.v * dt; };
+const wob = ITEMS.map(() => ({p: 0, v: 0})), squash = ITEMS.map(() => ({p: 0, v: 0})), press = [0, 1, 2].map(() => ({p: 0, v: 0}));
+const needle = {p: 0, v: 0}, scoop = {p: 0, v: 0}, paper = {p: 0, v: 0}, jarSp = {p: 0, v: 0};
+const hov = ITEMS.map(() => ({p: 0, v: 0})), tkt = ITEMS.map(() => ({p: 0, v: 0})), tagH = [0, 1, 2].map(() => ({p: 0, v: 0}));
+const tagHeld = [false, false, false], tagHover = [false, false, false], tagPX = [0, 0, 0], tagX = [0, 1, 2].map(() => ({p: 0, v: 0})), sheen = [9, 9, 9], gest = [9, 9, 9], slips = [], fly = [], dust = [];
+const mound = [], mh = new Uint8Array(241);      // what spilled stays on the counter, as a low heap either side of the jar
+let hovI = -1, hopT = 0, chalkA = 0, chalkPred = null, chalkUntil = 0, heroT = 9, heroArmed = true, introT = 0, idleN = 0;
+let spillAllow = 40, scoopCi = 0, scoopA = 0, busy = null, shake = 0, copiedAt = -1e9, landed = 0, spilled = 0, wasPouring = false;
+
+function pour(it) {
+  if (busy) return;
+  const i = it.ci - 1; wob[i].v += (Math.random() < .5 ? -1 : 1) * 5; squash[i].v -= 2.4; tkt[i].v += 70; buzz(8);
+  if (it.endless) {
+    const j = pours.findIndex(p => p.it === it);
+    if (j >= 0) { pours.splice(j, 1); tone(500, 300, .08, .15); return; }
+    chalkPred = predict(it); pours.push({it, left: Infinity, rate: 2600, acc: 0});
+  } else {
+    const n = Math.max(1, Math.round(it.tokens / TOK)), dur = Math.min(6, .3 + Math.pow(n, .62) / 55);
+    chalkPred = predict(it); pours.push({it, left: n, rate: n / dur, acc: 1}); counts[it.id]++;
+  }
+  scoopCi = it.ci; tone(520 + i * 70, 780 + i * 70, .07, .16);
+  // a handful hops from the sack to the scoop, and the chalk mark flashes where this pour will end
+  chalkUntil = NOW + 520;
+  if (!reduced) for (let j = 0; j < 10; j++) fly.push({arc: -j * .02, x0: L.sacks[i] + (Math.random() - .5) * 22 * L.sackK, y0: L.by - (L.sackH + 5) * L.sackK, o: Math.random(), x: 0, y: -99, ci: it.ci, sh: .85 + Math.random() * .3});
+}
+function predict(it) {
+  let pend = stream.length; for (const p of pours) if (p.left < Infinity) pend += p.left;
+  const n = it.endless ? Infinity : Math.max(1, Math.round(it.tokens / TOK)), fits = filled + pend + n <= openCells && !pours.some(p => p.it.endless);
+  return {fits, y: fits ? IBOT - (filled + pend + n) / openCells * IH : 160, label: fits ? '+' + it.amt : 'won’t fit', v: fits ? Math.min(1, (shownTok() + pend * TOK + it.tokens) / CAP) : 1.04};
+}
+function moundAdd(x, ci, again) {
+  if (mound.length >= 1500) return false;
+  const jc = GX(140), u = 3 * L.kj, sd = x < jc ? -1 : 1, lo = sd < 0 ? Math.max(0, Math.ceil((L.mx0 - jc) / u) + 120) : 160, hi = sd < 0 ? 80 : Math.min(240, Math.floor((L.mx1 - jc) / u) + 120);
+  if (lo > hi) return !again && moundAdd(2 * jc - x, ci, 1);
+  let c = clamp(120 + sd * Math.round(40 + Math.max(0, Math.abs(x - jc) / u - 40) * .45), lo, hi);
+  for (let i = 0; i < 40; i++) { const l = c > lo ? mh[c] - mh[c - 1] : -9, r = c < hi ? mh[c] - mh[c + 1] : -9;
+    if (l >= 2 || r >= 2 || ((l >= 1 || r >= 1) && Math.random() < .5)) c += l > r ? -1 : r > l ? 1 : sd; else break; }      // a loose slope, about thirty degrees
+  if (mh[c] >= Math.min(13, Math.max(2, Math.ceil((hi - lo + 1) * .55)))) return !again && moundAdd(2 * jc - x, ci, 1);      // no room on this side: it joins the heap on the other
+  mound.push({c, r: mh[c]++, ci, j: Math.random()}); return true;
+}
+function sweepMound() {
+  if (!reduced) for (const m of mound) { const x = mX(m); loose.push({x, y: mY(m), vx: (x < GX(140) ? -1 : 1) * (40 + Math.random() * 170), vy: -(60 + Math.random() * 210), ci: m.ci, sh: .85 + m.j * .3, ground: L.counterY + 6 + Math.random() * 14, rest: 0, rim: false}); }
+  mound.length = 0; mh.fill(0);
+}
+function scoopTip() { const a = (-28 - 20 * scoop.p) * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a); return [200 - 44 * c + 2 * sn, 128 - 44 * sn - 2 * c]; }
+function spillFrom(xLocal, ci, w) {
+  spillTok += w; spilled++;
+  if (heroArmed) { heroArmed = false; heroT = 0; flash = reduced ? .5 : 1.8; hot = 1; spillAllow = 150; ping(); buzz([20, 40, 30]);
+    // the brim pops: a crown of grains goes up off the rim and comes down both sides, in slow motion
+    if (!reduced) { shake = 5; const jc = GX(140), k = L.kj, vmax = Math.min(800 * Math.sqrt(k), Math.sqrt(3000 * Math.max(40, GY(150) - 10)));      // as high as the screen allows
+      for (let i = 0; i < 340; i++) { const u = Math.random() * 2 - 1;
+        loose.push({x: jc + u * 100 * k, y: GY(150 - Math.random() * 6), vx: Math.sign(u) * (60 + Math.abs(u) * 210 + Math.random() * 70), vy: -(.34 + .66 * Math.random()) * (1 - .3 * Math.abs(u)) * vmax, ci, sh: .85 + Math.random() * .3,
+          ground: L.counterY + 6 + Math.random() * 13, rest: 0, rim: true, ry: GY(123.5 + Math.random() * 5), hw: (106 + Math.random() * 7) * k}); } } }
+  if (spillAllow < 1 || loose.length > 1100) return;
+  spillAllow--;
+  const side = Math.random() < (L.land ? .5 : .3) ? -1 : 1;
+  if (reduced) { moundAdd(GX(140) + side * (120 + Math.random() * 46) * L.kj, ci); return; }
+  loose.push({x: GX(xLocal), y: GY(152), vx: side * (150 + Math.random() * 170), vy: -(285 + Math.random() * 70) * Math.sqrt(L.kj),
+    ci, sh: .85 + Math.random() * .3, ground: L.counterY + 6 + Math.random() * 13, rest: 0, rim: true, ry: GY(123.5 + Math.random() * 5), hw: (106 + Math.random() * 7) * L.kj});
+}
+function stepPours(dt) {
+  const tip = scoopTip(), sway = Math.sin(NOW * .0021) * 9 + Math.sin(NOW * .0047) * 4;      // the hand wanders, so the heap is not a roof
+  for (let i = pours.length - 1; i >= 0; i--) {
+    const p = pours[i]; p.acc += p.rate * dt;
+    let n = Math.min(Math.floor(p.acc), p.left); p.acc -= n; p.left -= n;
+    if (p.it.endless) linuxTok += n * p.it.w;
+    while (n-- > 0) {
+      const col = clamp(Math.round(COLS / 2 + sway + (Math.random() + Math.random() + Math.random() - 1.5) * 9), 0, COLS - 1);
+      if (reduced) { if (deposit(col, p.it.ci, p.it.w)) landed++; else spillFrom(IX + col * CELL, p.it.ci, p.it.w); }
+      else stream.push({x: tip[0] + (Math.random() - .5) * 5, y: tip[1] + Math.random() * 6, vy: 40 + Math.random() * 60, tx: IX + (col + .5) * CELL, col, ci: p.it.ci, w: p.it.w, sh: .85 + Math.random() * .3});
+    }
+    if (p.left <= 0) pours.splice(i, 1);
+  }
+  for (let i = stream.length - 1; i >= 0; i--) {
+    const g = stream[i]; g.vy += 1500 * dt; g.y += g.vy * dt; g.x += (g.tx - g.x) * Math.min(1, dt * 5);
+    if (g.y >= IBOT - hgt[g.col] * CY - 1) {
+      if (deposit(g.col, g.ci, g.w)) landed++; else spillFrom(g.x, g.ci, g.w);
+      stream[i] = stream[stream.length - 1]; stream.pop();
+    }
+  }
+}
+function stepLoose(dt) {
+  const jc = GX(140), drag = L.land ? 3 : 4;
+  for (let i = loose.length - 1; i >= 0; i--) {
+    const g = loose[i];
+    if (g.rest > 0) { g.rest += dt; if (g.rest > 1.5) { loose[i] = loose[loose.length - 1]; loose.pop(); } continue; }
+    g.vy += 1500 * dt; g.x += g.vx * dt; g.y += g.vy * dt;
+    if (g.rim && Math.abs(g.x - jc) < g.hw) { if (g.vy > 0 && g.y > g.ry) { g.y = g.ry; g.vy = 0; } }
+    else if (g.rim) { g.rim = false; g.vy = (Math.random() - .3) * 130; g.vx = Math.sign(g.vx) * (L.land ? 60 + Math.random() * 60 : 40 + Math.random() * 30); }
+    else if (g.hw && !g.hit) g.vx *= 1 - drag * dt;
+    if (g.y >= g.ground) { g.y = g.ground;
+      if (!g.hit) { g.hit = true; if (g.hw) g.vx = (Math.random() - (L.land ? .5 : g.x < jc ? .2 : .5)) * 110; }
+      if (Math.abs(g.vy) < 130) { if (g.hw && moundAdd(g.x, g.ci)) { loose[i] = loose[loose.length - 1]; loose.pop(); continue; } g.rest = .001; } else { g.vy *= -.32; g.vx *= .55; } }
+  }
+}
+
+// ── tamp down, tip out, copy ──
+function stopPours() { pours.length = 0; stream.length = 0; }
+function tamp() {
+  if (busy || !filled) { tone(220, 160, .08, .12); return false; }
+  stopPours(); const m = maxH(), k = Math.max(3, Math.round(m * .09));
+  if (m <= k + 1) { tone(220, 160, .08, .12); return false; }
+  busy = {kind: 'tamp', t: 0, m, k, done: false}; tone(300, 200, .12, .12);
+}
+function commitTamp(m, k) {
+  const tally = new Float64Array(8); let total = 0;
+  for (let i = 0; i < cells.length; i++) if (cells[i]) { tally[(cells[i] - 1) % 7 + 1]++; total++; }
+  cells.fill(0); cnt.fill(0); filled = 0; jarTok = 0;
+  const order = []; for (let ci = 1; ci <= 7; ci++) if (tally[ci]) order.push([ci, tally[ci] / total]);
+  for (let x = 0; x < COLS; x++) {
+    hgt[x] = base[x];
+    for (let y = base[x]; y < k; y++) {
+      let f = (y + Math.sin(x * .21 + y) * .6 + (hash(x, y) & 255) / 255 * .8) / k, ci = order[order.length - 1][0], acc = 0;
+      for (const [c, share] of order) { acc += share; if (f <= acc) { ci = c; break; } }
+      cells[x + y * COLS] = ci + 7; cnt[ci]++; hgt[x]++; filled++; jarTok += TOK;
+    }
+  }
+  tamps++; cellsDirty = true; heroArmed = true; if (!glOn) redrawPile(); thud(1); puff(1); buzz([30, 40, 18]); shake = reduced ? 0 : 7; say();
+  if (!reduced) { jarSp.v += 6;      // the glass gives a little, and dust comes up off the pressed layer
+    for (let i = 0; i < 44; i++) dust.push({x: IX + Math.random() * IW, y: IBOT - k * CY - Math.random() * 8, vx: (Math.random() - .5) * 46, vy: -(18 + Math.random() * 70), life: 0, max: .45 + Math.random() * .55, size: 12 + Math.random() * 20}); }
+}
+function tip() {
+  if (busy || (!filled && !spillTok)) { tone(220, 160, .08, .12); return false; }
+  stopPours(); const sample = [];
+  for (let i = 0; i < 420 && filled; i++) { const x = Math.random() * COLS | 0, y = base[x] + Math.random() * (hgt[x] - base[x]) | 0, ci = cells[x + y * COLS]; if (ci) sample.push((ci - 1) % 7 + 1); }
+  busy = {kind: 'tip', t: 0, sample, drained: 0, cleared: false}; tone(260, 520, .25, .12, 'triangle');
+}
+function clearJar() {
+  cells.fill(0); cnt.fill(0); cellsDirty = true; heroArmed = true; for (let x = 0; x < COLS; x++) hgt[x] = base[x];
+  filled = 0; jarTok = 0; spillTok = 0; tamps = 0; linuxTok = 0; ITEMS.forEach(it => counts[it.id] = 0);
+}
+function stepBusy(dt) {
+  const b = busy; b.t += dt * (reduced ? 2.5 : 1);
+  if (b.kind === 'tamp') { if (!b.done && b.t >= .62) { b.done = true; commitTamp(b.m, b.k); } if (b.t >= 1.15) busy = null; return; }
+  if (b.t > .45 && b.t < .9 && !reduced) {
+    const want = Math.floor((b.t - .45) / .45 * b.sample.length);
+    for (; b.drained < want; b.drained++) loose.push({x: GX(140) + (Math.random() - .5) * 150 * L.kj, y: GY(540), vx: (Math.random() - .5) * 620, vy: 60 + Math.random() * 260,
+      ci: b.sample[b.drained], sh: .85 + Math.random() * .3, ground: L.counterY + 6 + Math.random() * 14, rest: 0, rim: false});
+    spilled += 30;
+  }
+  if (!b.cleared && b.t >= .95) { b.cleared = true; clearJar(); clearPile(); sweepMound(); }
+  if (b.t >= 1.5) { busy = null; thud(.5); buzz(14); shake = reduced ? 0 : 3; say(); }
+}
+function line() {
+  const parts = [];
+  ITEMS.forEach(it => { const n = counts[it.id]; if (!it.endless && n) parts.push(n + ' ' + it.long[n === 1 ? 0 : 1]); });
+  if (linuxTok) { const pc = linuxTok / 5e8 * 100; parts.push((pc < .01 ? 'a sliver' : pc.toFixed(pc < 1 ? 2 : 1) + '%') + ' of the Linux kernel'); }
+  if (!parts.length) return 'A jar that holds one million tokens. Pour something in.\n' + URL_SHARE;
+  const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+  const pct = shownTok() / CAP * 100;
+  let t = 'I poured ' + list + ' into a 1M-token context window.';
+  t += spillTok > 0 ? ' It didn’t fit.' : ' It’s ' + (pct < 1 ? 'less than 1' : Math.round(pct)) + '% full.';
+  if (tamps) t += ' Tamped it down ' + (tamps === 1 ? 'once' : tamps === 2 ? 'twice' : tamps + ' times') + '.';
+  return t + '\n' + URL_SHARE;
+}
+function copy() {
+  const t = line(), ok = () => { copiedAt = performance.now(); tone(880, 1320, .12, .16); setTimeout(() => tone(1320, 1760, .14, .12), 90); buzz(12); statusEl.textContent = 'Copied: ' + t; wake(); };
+  const fallback = () => { const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); ok(); } catch (e) { statusEl.textContent = t; } ta.remove(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, fallback); else fallback();
+}
+function say() {
+  const parts = ITEMS.filter(it => !it.endless && counts[it.id]).map(it => counts[it.id] + ' ' + it.long[counts[it.id] === 1 ? 0 : 1]);
+  statusEl.textContent = fmt(shownTok()) + ' of 1,000,000 tokens in the jar.' + (parts.length ? ' Poured: ' + parts.join(', ') + '.' : '') + (spillTok ? ' Spilled ' + fmt(spillTok) + ' tokens.' : '');
+}
+
+// ── drawing ──
+function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+function receiptLines() {
+  const out = [];
+  ITEMS.forEach(it => { const n = counts[it.id]; if (!it.endless && n) out.push([n + ' ' + it.short[n === 1 ? 0 : 1], fmtK(n * it.tokens)]); });
+  if (linuxTok) out.push(['Linux, ' + (linuxTok / 5e8 * 100).toFixed(2) + '%', fmtK(linuxTok)]);
+  if (tamps) out.push(['tamped', '×' + tamps]);
+  if (spillTok) out.push(['spilled', fmtK(spillTok), 1]);
+  return out;
+}
+function fitText(c, t, x, y, maxW, size, font) { c.font = size + 'px ' + font; const w = c.measureText(t).width; if (w > maxW) c.font = (size * maxW / w) + 'px ' + font; c.fillText(t, x, y); }
+
+function jarPose() {
+  const b = busy; let rot = 0, lift = 0, alpha = 1, sq = 1, ty = null;
+  if (b && b.kind === 'tip' && !reduced) {
+    const e = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    if (b.t < .45) { const f = e(b.t / .45); rot = Math.PI * f; lift = 30 * f; }
+    else if (b.t < 1) { rot = Math.PI; lift = 30; alpha = clamp(1 - (b.t - .45) / .4, 0, 1); }
+    else { const f = e((b.t - 1) / .5); rot = Math.PI * (1 + f); lift = 30 * (1 - f); alpha = 0; }
+  } else if (b && b.kind === 'tip') alpha = clamp(1 - b.t / .9, 0, 1);
+  if (b && b.kind === 'tamp' && reduced) alpha = b.done ? .35 + .65 * clamp((b.t - .62) / .5, 0, 1) : 1 - .65 * clamp(b.t / .55, 0, 1);
+  else if (b && b.kind === 'tamp') {
+    if (!b.done) sq = b.t < .3 ? 1 : 1 - (1 - b.k / b.m) * (1 - Math.pow(1 - (b.t - .3) / .32, 3));
+    ty = b.t < .3 ? -40 + (IBOT - b.m * CY + 28) * Math.pow(b.t / .3, 2) : b.t < .62 ? IBOT - b.m * CY * sq - 12 : IBOT - b.k * CY - 12 - (IBOT - b.k * CY + 28) * Math.pow((b.t - .62) / .53, 2);
+  }
+  return {rot, lift, alpha, sq, ty};
+}
+// the flat jar, used only when WebGL is off
+function drawJar() {
+  const {rot, lift, alpha, sq, ty} = pose;
+  ctx.fillStyle = C.counterEdge; ctx.beginPath(); ctx.ellipse(140, 581, 128 - lift * .5, 9 - lift * .05, 0, 0, 6.2832); ctx.fill();
+  ctx.save(); ctx.translate(140, 353 - lift); ctx.rotate(rot); ctx.translate(-140, -353);
+  ctx.fillStyle = 'rgba(255,233,176,.42)'; ctx.fill(JAR);
+  if (filled || alpha < 1) {
+    ctx.globalAlpha = alpha;
+    ctx.imageSmoothingEnabled = false;
+    if (sq < 1) { const m = busy.m, hpx = m * csy, hh = m * CY * sq; ctx.drawImage(under, 0, ROWS - m, COLS, m, IX, IBOT - hh, IW, hh);
+      ctx.imageSmoothingEnabled = true; ctx.drawImage(pile, 0, pile.height - hpx, pile.width, hpx, IX, IBOT - hh, IW, hh); }
+    else { ctx.drawImage(under, IX, IBOT - IH, IW, IH); ctx.imageSmoothingEnabled = true; ctx.drawImage(pile, IX, IBOT - IH, IW, IH); }
+    ctx.globalAlpha = 1;
+  }
+  let cur = -1;
+  if (stream.length) { ctx.fillStyle = INKDOT; ctx.beginPath(); for (let i = 0; i < stream.length; i++) { const g = stream[i]; ctx.moveTo(g.x + 2.1, g.y); ctx.arc(g.x, g.y, 2.1, 0, 6.2832); } ctx.fill(); }
+  for (let i = 0; i < stream.length; i++) { const g = stream[i]; if (g.ci !== cur) { if (cur >= 0) ctx.fill(); cur = g.ci; ctx.fillStyle = ITEMS[cur - 1].color; ctx.beginPath(); }
+    ctx.moveTo(g.x + 1.5, g.y); ctx.arc(g.x, g.y, 1.5, 0, 6.2832); }
+  if (cur >= 0) ctx.fill();
+  if (ty !== null) {
+    ctx.save(); ctx.beginPath(); ctx.rect(0, (L.fascia + 13 - L.gy) / L.kj, 280, 600); ctx.clip();
+    ctx.fillStyle = C.enamel; ctx.fillRect(135, -400, 10, ty + 400); rr(ctx, 36, ty - 4, 208, 16, 4.5); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.3)'; rr(ctx, 43, ty - 2, 194, 2.4, 1.2); ctx.fill();
+    ctx.restore();
+  }
+  ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 3.5; ctx.stroke(JAR);
+  ctx.fillStyle = 'rgba(255,255,255,.45)'; rr(ctx, 36, 186, 9, 340, 4.5); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; rr(ctx, 50, 200, 3.5, 150, 1.75); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.25)'; rr(ctx, 238, 210, 5, 250, 2.5); ctx.fill();
+  ctx.fillStyle = 'rgba(255,233,176,.5)'; rr(ctx, 36, 128, 208, 22, 9); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.stroke();
+  ctx.fillStyle = C.gasket; rr(ctx, 42, 147, 196, 7, 3.5); ctx.fill();
+  ctx.restore();
+}
+function drawLoose2D() {
+  const k = L.kj, dots = (list, r, pick) => { let cur = -1;
+    for (let i = 0; i < list.length; i++) { const g = list[i]; if (!pick(g)) continue; if (g.ci !== cur) { if (cur >= 0) ctx.fill(); cur = g.ci; ctx.fillStyle = ITEMS[cur - 1].color; ctx.beginPath(); }
+      ctx.moveTo(g.x + r * k, g.y); ctx.arc(g.x, g.y, r * k, 0, 6.2832); }
+    if (cur >= 0) ctx.fill(); };
+  for (let ci = 1; ci <= 7; ci++) { let any = false;
+    for (const m of mound) if (m.ci === ci) { if (!any) { any = true; ctx.fillStyle = ITEMS[ci - 1].color; ctx.beginPath(); } const x = mX(m), y = mY(m); ctx.moveTo(x + 1.6 * k, y); ctx.arc(x, y, 1.6 * k, 0, 6.2832); }
+    if (any) ctx.fill(); }
+  if (loose.length) { ctx.fillStyle = INKDOT; ctx.beginPath(); for (let i = 0; i < loose.length; i++) { const g = loose[i]; if (g.rest > 0) continue; ctx.moveTo(g.x + 2.1 * k, g.y); ctx.arc(g.x, g.y, 2.1 * k, 0, 6.2832); } ctx.fill(); }
+  dots(loose, 1.5, g => g.rest <= .9); dots(fly, 1.5, () => true);
+  ctx.globalAlpha = .45; dots(loose, 1.4, g => g.rest > .9); ctx.globalAlpha = 1;
+}
+function drawScoop() {
+  ctx.save(); ctx.translate(200, 128); ctx.rotate((-28 - 20 * scoop.p) * Math.PI / 180); ctx.scale(-1, 1);
+  ctx.fillStyle = C.enamel; rr(ctx, -76, -6, 42, 9, 4.5); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.3)'; rr(ctx, -72, -5, 34, 2.4, 1.2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-38, -15); ctx.lineTo(30, -19); ctx.quadraticCurveTo(46, -2, 30, 15); ctx.lineTo(-38, 11); ctx.closePath();
+  ctx.fillStyle = C.cream; ctx.fill(); ctx.strokeStyle = C.enamel; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
+  if (scoopCi && scoopA > .02) { ctx.globalAlpha = scoopA; ctx.beginPath(); ctx.moveTo(-30, -9); ctx.lineTo(26, -12); ctx.quadraticCurveTo(36, -2, 26, 8); ctx.lineTo(-30, 5); ctx.closePath(); ctx.fillStyle = ITEMS[scoopCi - 1].color; ctx.fill(); ctx.globalAlpha = 1; }
+  ctx.restore();
+}
+function drawScale(now) {
+  const cx = 322 + L.sdx, cy = 236, R = 54;
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 2.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(cx, (L.fascia + 13 - L.gy) / L.kj); ctx.lineTo(cx, cy - R); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = C.counter; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.fill();
+  ctx.fillStyle = C.cream; ctx.beginPath(); ctx.arc(cx, cy, R - 7, 0, 6.2832); ctx.fill();
+  ctx.strokeStyle = C.ink;
+  for (let i = 0; i <= 20; i++) { const a = (-225 + 13.5 * i) * Math.PI / 180, r2 = R - (i % 5 ? 13 : 15); ctx.lineWidth = i % 5 ? 1 : 2;
+    ctx.beginPath(); ctx.moveTo(cx + (R - 9) * Math.cos(a), cy + (R - 9) * Math.sin(a)); ctx.lineTo(cx + r2 * Math.cos(a), cy + r2 * Math.sin(a)); ctx.stroke(); }
+  const blade = v => { const a = (-225 + 270 * clamp(v, -.03, 1.04)) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    ctx.beginPath(); ctx.moveTo(cx - 9 * ca + 2.8 * sa, cy - 9 * sa - 2.8 * ca); ctx.lineTo(cx + 41 * ca, cy + 41 * sa); ctx.lineTo(cx - 9 * ca - 2.8 * sa, cy - 9 * sa + 2.8 * ca); ctx.closePath(); };
+  // where the needle would go, while a sack is under the pointer
+  if (chalkA > .02 && chalkPred) { ctx.globalAlpha = chalkA * .9; ctx.strokeStyle = C.red; ctx.lineWidth = 1.3; ctx.setLineDash([3, 2.5]); blade(chalkPred.v); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
+  ctx.fillStyle = C.red; blade(needle.p + (spillTok && pours.length ? Math.sin(now * .09) * .012 : 0)); ctx.fill();
+  ctx.fillStyle = C.ink; ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 6.2832); ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '11px ' + HAND;
+  ['0', '250K', '500K', '750K', '1M'].forEach((t, i) => { const a = (-225 + 67.5 * i + (i === 0 ? 17 : i === 4 ? -17 : 0)) * Math.PI / 180, r = i % 2 ? 24.5 : 26.5; ctx.fillText(t, cx + r * Math.cos(a), cy + r * Math.sin(a)); });
+  ctx.font = '10px ' + HAND; ctx.fillText('tokens', cx, cy + 33);
+  ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(cx, cy, R - 3.5, 3.5, 4.5); ctx.stroke(); ctx.lineCap = 'butt';
+  // receipt
+  const lines = receiptLines(), x0 = 272 + L.sdx, x1 = 376 + L.sdx, top = 292, bot = top + paper.p;
+  ctx.save(); ctx.translate((x0 + x1) / 2, top); ctx.rotate(.035); ctx.translate(-(x0 + x1) / 2, -top);
+  ctx.fillStyle = C.cream; ctx.beginPath(); ctx.moveTo(x0, top); ctx.lineTo(x1, top); ctx.lineTo(x1, bot);
+  for (let i = 0; i < 13; i++) ctx.lineTo(x1 - i * 8 - 4, bot + (i % 2 ? -6 : 0)); ctx.lineTo(x0, bot); ctx.closePath(); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, top, x1 - x0, Math.max(0, bot - top - 4)); ctx.clip();
+  ctx.textBaseline = 'alphabetic';
+  let y = top + 22;
+  if (!lines.length) { ctx.fillStyle = C.red; ctx.textAlign = 'center'; ctx.font = '25px ' + HAND; ctx.fillText('Tap a sack', (x0 + x1) / 2, y + 10); y += 22; }
+  for (const [nm, v, warn] of lines) { ctx.fillStyle = warn ? C.red : C.ink; ctx.textAlign = 'left'; fitText(ctx, nm, x0 + 8, y, 56, 12.5, HAND); ctx.textAlign = 'right'; fitText(ctx, v, x1 - 7, y, 32, 12.5, HAND); y += 18; }
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(x0 + 8, y - 6); ctx.lineTo(x1 - 7, y - 6); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = C.red; ctx.textAlign = 'right'; fitText(ctx, fmt(shownTok()), x1 - 7, y + 22, 90, 27, HAND);
+  ctx.fillStyle = C.ink; ctx.font = '12.5px ' + HAND; ctx.fillText('of 1,000,000 tokens', x1 - 7, y + 40);
+  ctx.fillStyle = C.faint; ctx.font = '11px ' + HAND; ctx.fillText('≈ varies by model', x1 - 7, y + 56);
+  ctx.restore(); ctx.restore();
+  return (lines.length ? lines.length * 18 : 22) + 92;
+}
+// a chalk mark on the glass: where this sack would bring the level, on a small sticker
+function drawChalk() {
+  if (chalkA < .02 || !chalkPred) return;
+  const p = chalkPred, y = p.y, w = p.fits ? 46 : 68, below = y < 190;
+  ctx.globalAlpha = chalkA; ctx.lineCap = 'round'; ctx.setLineDash([8, 6]);
+  for (let pass = 0; pass < 2; pass++) { ctx.strokeStyle = pass ? C.cream : 'rgba(43,29,22,.4)'; ctx.lineWidth = pass ? 2.4 : 3.6; ctx.beginPath();
+    for (let x = 36; x <= 244; x += 13) ctx.lineTo(x, y + Math.sin(x * .31) * 1.1 + (pass ? 0 : 1)); ctx.stroke(); }
+  ctx.setLineDash([]); ctx.lineCap = 'butt';
+  ctx.save(); ctx.translate(242 - w / 2, y + (below ? 17 : -17)); ctx.rotate(-.045);
+  ctx.fillStyle = 'rgba(43,29,22,.3)'; rr(ctx, -w / 2 + 1, -10, w, 22, 3); ctx.fill();
+  ctx.fillStyle = p.fits ? C.cream : C.red; rr(ctx, -w / 2, -11, w, 22, 3); ctx.fill();
+  ctx.fillStyle = p.fits ? C.ink : C.cream; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '16px ' + HAND; ctx.fillText(p.label, 0, .5);
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+let tagGloss = null, sheenGrad = null;
+function drawStall(now) {
+  if (!tagGloss) { tagGloss = ctx.createLinearGradient(0, -22, 0, 22); tagGloss.addColorStop(0, 'rgba(255,255,255,.6)'); tagGloss.addColorStop(.46, 'rgba(255,255,255,0)'); tagGloss.addColorStop(1, 'rgba(120,80,20,.14)');
+    sheenGrad = ctx.createLinearGradient(-22, 0, 22, 0); sheenGrad.addColorStop(0, 'rgba(255,255,255,0)'); sheenGrad.addColorStop(.5, 'rgba(255,255,255,.85)'); sheenGrad.addColorStop(1, 'rgba(255,255,255,0)'); }
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  const labels = ['Tamp down', 'Tip out', now - copiedAt < 1600 ? 'Copied!' : 'Copy my jar'];
+  L.ctrl.forEach((r, i) => { const pr = press[i].p, hv = tagH[i].p, px = tagX[i].p, g = reduced ? 9 : gest[i], w = r.w, h = r.h;
+    let dy = -6.5 * hv + (4 + 3 * hv) * pr, rot = px * .055 * hv, sx = 1 + .045 * hv + .04 * pr, sy = 1 + .045 * hv - .13 * pr;
+    if (i === 0 && g < .36) dy += 8 * Math.abs(Math.sin(Math.PI * g / .18));      // Tamp nods twice
+    if (i === 1 && g < .9) rot += .22 * Math.sin(g * 16) * Math.exp(-g * 5.5);      // Tip tilts
+    if (i === 2 && g < .5) { const e = Math.exp(-g * 13); dy += 6 * e; sy *= 1 - .16 * e; }   // Copy stamps
+    tagDy[i] = dy;
+    if (!glOn) { ctx.fillStyle = C.counterEdge; rr(ctx, r.x, r.y + 3, w, h, 6); ctx.fill(); }
+    ctx.save(); ctx.translate(r.x + w / 2, r.y + h / 2 + dy); ctx.rotate(rot); ctx.scale(sx, sy);
+    ctx.fillStyle = C.cream; rr(ctx, -w / 2, -h / 2, w, h, 6); ctx.fill(); ctx.fillStyle = tagGloss; ctx.fill();
+    ctx.strokeStyle = 'rgba(15,74,58,.28)'; ctx.lineWidth = 1; rr(ctx, -w / 2 + 3, -h / 2 + 3, w - 6, h - 6, 4); ctx.stroke();
+    if (hv > .02 || (sheen[i] < 1 && !reduced)) { ctx.save(); rr(ctx, -w / 2, -h / 2, w, h, 6); ctx.clip();
+      if (hv > .02) { const gx = px * w * .9, gl2 = ctx.createRadialGradient(gx, -h * .25, 0, gx, -h * .25, 46);      // the light catches the enamel under the pointer
+        gl2.addColorStop(0, 'rgba(255,255,255,' + (.75 * hv).toFixed(3) + ')'); gl2.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = gl2; ctx.fillRect(-w / 2, -h / 2, w, h); }
+      if (sheen[i] < 1 && !reduced) { const e = sheen[i], x = -w / 2 - 60 + (w + 120) * e * e * (3 - 2 * e);
+        ctx.transform(1, 0, -.5, 1, x, 0); ctx.scale(1.5, 1); ctx.fillStyle = sheenGrad; ctx.fillRect(-22, -h, 44, h * 2); }
+      ctx.restore(); }
+    ctx.globalAlpha = 1 - .68 * tagDim[i]; ctx.fillStyle = C.counter; ctx.beginPath(); ctx.arc(-w / 2 + 9, 0, 2.2, 0, 6.2832); ctx.arc(w / 2 - 9, 0, 2.2, 0, 6.2832); ctx.fill();
+    ctx.font = '19px ' + HAND; ctx.fillText(labels[i], 0, 1);
+    ctx.fillStyle = 'rgba(255,255,255,' + (.6 + .4 * hv) + ')'; ctx.beginPath(); ctx.arc(-w / 2 + 8.3, -.7, .8 + .5 * hv, 0, 6.2832); ctx.arc(w / 2 - 9.7, -.7, .8 + .5 * hv, 0, 6.2832); ctx.fill();
+    ctx.restore(); ctx.globalAlpha = 1; });
+  // the slip that flies off the Copy tag
+  for (const sl of slips) { const t = sl.t, r = L.ctrl[2], e = 1 - (1 - t) * (1 - t);
+    ctx.save(); ctx.translate(r.x + r.w / 2 + 26 * e, r.y - 6 - 78 * e); ctx.rotate(-.12 + .5 * t); ctx.globalAlpha = t < .7 ? 1 : (1 - t) / .3;
+    ctx.fillStyle = C.cream; rr(ctx, -17, -11, 34, 22, 2); ctx.fill(); ctx.strokeStyle = C.ink; ctx.lineWidth = 1.2; ctx.beginPath();
+    for (let j = 0; j < 3; j++) { ctx.moveTo(-12, -5 + j * 5); ctx.lineTo(j === 2 ? 3 : 12, -5 + j * 5); } ctx.stroke(); ctx.restore(); }
+  ITEMS.forEach((it, i) => {
+    const sh = L.sackH, sq = 1 + squash[i].p * .08, active = pours.some(p => p.it === it), hv = hov[i].p, lf = 5 * hv + tkt[i].p;
+    const [vw, vh, vl] = L.sv[i], f1 = (hash(i, 21) & 255) / 255, f2 = (hash(i, 22) & 255) / 255;
+    ctx.save(); ctx.translate(L.sacks[i], L.by); ctx.rotate(L.lean[i] * hv + vl); ctx.scale(L.sackK, L.sackK * sq * (1 + .03 * hv));
+    ctx.save(); ctx.scale(vw, vh); ctx.drawImage(sack, -32, -sh - 8, 64, sh + 18);
+    // two soft folds, different on every sack
+    ctx.strokeStyle = 'rgba(70,40,5,.17)'; ctx.lineWidth = 1.5; ctx.lineCap = 'round'; ctx.beginPath();
+    let fy = -sh * (.26 + f2 * .2); ctx.moveTo(-22, fy); ctx.quadraticCurveTo(-13, fy + 2, -7 + f1 * 7, fy + 7 + f1 * 3);
+    fy = -sh * (.6 + f1 * .18); ctx.moveTo(22, fy); ctx.quadraticCurveTo(14, fy + 1, 9 - f2 * 8, fy + 6 + f2 * 3); ctx.stroke(); ctx.lineCap = 'butt';
+    ctx.restore(); ctx.translate(0, -sh * (vh - 1)); ctx.save(); ctx.scale(vw, 1);
+    for (let h = 1; h >= 0; h--) { if (!h) ctx.drawImage(heaps[i], -26, -sh - 26, 52, 30);      // back of the rolled rim, the heap, then the front of the rim
+      ctx.strokeStyle = C.burlapDark; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(0, -sh, 23.5, 5.5, 0, h * 3.1416, (h + 1) * 3.1416); ctx.stroke(); ctx.strokeStyle = C.burlapLight; ctx.lineWidth = 2; ctx.stroke(); }
+    ctx.restore();
+    ctx.translate(0, -sh - 14); ctx.rotate(((hash(i, 99) & 255) / 255 - .5) * .12 + wob[i].p * .5 - L.lean[i] * hv - vl); ctx.translate(0, sh + 14);      // the ticket stays upright while its sack leans
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, -sh - 38 - lf); ctx.lineTo(0, -sh - 14); ctx.stroke();
+    ctx.translate(0, -lf);
+    ctx.fillStyle = active ? C.red : C.cream; rr(ctx, -23, -sh - 76, 46, 39, 2.5); ctx.fill();
+    ctx.fillStyle = active ? C.cream : C.ink; const two = Array.isArray(it.label);
+    if (two) { ctx.font = '11.5px ' + HAND; ctx.fillText(it.label[0], 0, -sh - 69.5); ctx.fillText(it.label[1], 0, -sh - 60); } else fitText(ctx, it.label, 0, -sh - 64, 40, 13.5, HAND);
+    ctx.fillStyle = active ? C.cream : C.red; ctx.font = '17px ' + HAND; ctx.fillText(active && it.endless ? 'stop' : it.amt, 0, -sh - (two ? 45.5 : 47));
+    ctx.restore();
+  });
+  // sound pin on the fascia
+  const m = L.mute, mx = m.x + m.w / 2, my = m.y + m.h / 2;
+  ctx.fillStyle = C.cream; ctx.beginPath(); ctx.moveTo(mx - 11, my - 4); ctx.lineTo(mx - 5, my - 4); ctx.lineTo(mx + 2, my - 10); ctx.lineTo(mx + 2, my + 10); ctx.lineTo(mx - 5, my + 4); ctx.lineTo(mx - 11, my + 4); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = C.cream; ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.beginPath();
+  if (muted) { ctx.moveTo(mx + 6, my - 5); ctx.lineTo(mx + 14, my + 5); ctx.moveTo(mx + 14, my - 5); ctx.lineTo(mx + 6, my + 5); }
+  else { ctx.arc(mx + 2, my, 7, -.8, .8); ctx.moveTo(mx + 2 + 11 * Math.cos(-.9), my + 11 * Math.sin(-.9)); ctx.arc(mx + 2, my, 11, -.9, .9); }
+  ctx.stroke(); ctx.lineCap = 'butt';
+}
+
+// ── the frame ──
+let last = 0, attract = 0, attractI = 0, pTarget = 114;
+function wake() { awake = 90; }
+const live = a => a.some(o => Math.abs(o.v) > .01 || Math.abs(o.p - (o.t || 0)) > .003);
+function frame(now) {
+  requestAnimationFrame(frame);
+  const raw = now - last, dtR = Math.min(.034, raw / 1000 || .016); last = now; NOW = now;
+  // idle: nothing moves but the light, which keeps swaying for a while at half rate
+  if (awake <= 0) { if (glOn && !reduced && idleN < 900 && (idleN++ & 1)) { lightT += dtR * 2; drawGL(); } return; }
+  idleN = 0; perf(raw); lightT += dtR; heroT += dtR;
+  // the overflow moment plays in slow motion, then eases back
+  const dt = dtR * (reduced || heroT > 1.8 || heroT < .14 ? 1 : heroT < .3 ? 1 - .82 * (heroT - .14) / .16 : heroT < 1.1 ? .18 : .18 + .82 * Math.pow((heroT - 1.1) / .7, 2));
+  flash *= Math.pow(.12, dtR); hot *= Math.pow(.2, dtR);
+  landed = 0; spilled = 0; spillAllow = Math.min(Math.max(40, spillAllow), spillAllow + dt * 300);
+  if (busy) stepBusy(dt);
+  stepPours(dt); stepLoose(dt);
+  for (let i = dust.length - 1; i >= 0; i--) { const d = dust[i]; d.life += dtR; d.x += d.vx * dtR; d.y += d.vy * dtR; d.vy *= 1 - 2.5 * dtR; if (d.life >= d.max) { dust[i] = dust[dust.length - 1]; dust.pop(); } }
+  for (let i = fly.length - 1; i >= 0; i--) { const q = fly[i]; let dead = false;
+    if (q.arc !== undefined) { const t = q.arc += dtR / .42; if (t >= 1) dead = true; else if (t > 0) { const x1 = GX(182), y1 = GY(122), hy = Math.min(q.y0, y1) - 50 - q.o * 50, u = 1 - t;
+      q.x = u * u * q.x0 + u * t * (q.x0 + x1) + t * t * x1; q.y = u * u * q.y0 + 2 * u * t * hy + t * t * y1; } }
+    else { q.vy += 520 * dtR; q.x += q.vx * dtR; q.y += q.vy * dtR; dead = q.vy > 0 && q.y > q.y0; }
+    if (dead) { fly[i] = fly[fly.length - 1]; fly.pop(); } }
+  if (hovI >= 0 && !reduced && (hopT -= dtR) <= 0) { hopT = .8; const k = L.sackK, y0 = L.by - (L.sackH + 9) * k;
+    for (let j = 0; j < 4; j++) fly.push({x: L.sacks[hovI] + (Math.random() - .5) * 26 * k, y: y0, y0, vx: (Math.random() - .5) * 40, vy: -(95 + Math.random() * 80) * Math.sqrt(k), ci: hovI + 1, sh: .85 + Math.random() * .3}); }
+  const kN = reduced ? [90, 19] : [110, 12];
+  spring(needle, shownTok() / CAP, kN[0], kN[1], dtR); spring(scoop, pours.length ? 1 : 0, 160, 16, dt); scoopA = reduced ? +!!pours.length : scoopA + ((pours.length ? 1 : 0) - scoopA) * (1 - Math.exp(-dt * 9)); spring(paper, pTarget, 140, 17, dtR); spring(jarSp, 0, 320, 11, dtR);
+  wob.forEach(o => spring(o, 0, 130, 7, dtR)); squash.forEach(o => spring(o, 0, 260, 13, dtR)); tkt.forEach(o => spring(o, 0, 230, 13, dtR));
+  hov.forEach((o, i) => spring(o, hovI === i ? 1 : 0, 240, 22, dtR));
+  const off = [!filled, !filled && !spillTok, false];
+  ctrlBtns.forEach((b, i) => { const dim = off[i] || (!!busy && i < 2); if (b.dim !== dim) { b.dim = dim; b.setAttribute('aria-disabled', dim); tagHold[i] = dim && press[i].p > .05 ? .16 : 0; }
+    const held = tagHeld[i] && !dim, over = tagHover[i] && !dim;      // down fast and firm, back up with a bounce; the lift eases in and settles without a wobble
+    spring(press[i], held ? 1 : 0, held ? 620 : 290, held ? 30 : 12.5, dtR); spring(tagH[i], over ? 1 : 0, 170, over ? 19 : 24, dtR); spring(tagX[i], over ? tagPX[i] : 0, 130, 21, dtR);
+    if (tagHold[i] > 0) tagHold[i] -= dtR; else tagDim[i] += ((dim ? 1 : 0) - tagDim[i]) * (1 - Math.exp(-dtR * 7));      // a pressed tag springs back first, then its lettering fades
+    if (sheen[i] < 1) sheen[i] += dtR / .7; if (gest[i] < 2) gest[i] += dtR; });
+  for (let i = slips.length - 1; i >= 0; i--) if ((slips[i].t += dtR / .9) >= 1) slips.splice(i, 1);
+  if (hovI >= 0) chalkPred = predict(ITEMS[hovI]);
+  chalkA += ((hovI >= 0 || now < chalkUntil ? 1 : 0) - chalkA) * Math.min(1, dtR * 13);
+  if (!reduced && introT < 1.3) { const was = introT; introT += dtR; glint = -.3 + introT / .95 * 1.6;      // the opening: a glint, a row of hops, a twitch
+    ITEMS.forEach((_, i) => { const at = .18 + i * .07; if (was < at && introT >= at) { squash[i].v -= 2.2; wob[i].v += i % 2 ? 3 : -3; tkt[i].v += 55; } });
+    if (was < .72 && introT >= .72) needle.v += .8; } else glint = -9;
+  if (!everTapped && !reduced && introT >= 1.3) { attract += dtR; if (attract > 1.7) { attract = 0; wob[attractI % 7].v += 4; squash[attractI++ % 7].v -= 1.2; } }
+  shake *= Math.pow(.0009, dtR);
+  { let r = 0, g = 0, b = 0; for (let i = 1; i <= 7; i++) if (cnt[i]) { const c = ITEMS[i - 1].rgb; r += c[0] * cnt[i]; g += c[1] * cnt[i]; b += c[2] * cnt[i]; }
+    const e = Math.min(1, dtR * 4), n = filled || 1; if (filled) { glow[0] += (r / n - glow[0]) * e; glow[1] += (g / n - glow[1]) * e; glow[2] += (b / n - glow[2]) * e; }
+    glow[3] += ((filled ? Math.min(1, .3 + filled / openCells) : 0) * pose.alpha - glow[3]) * e; }
+  if (AC) { const t = AC.currentTime, fill = filled / openCells;
+    pourGain.gain.setTargetAtTime(Math.min(.3, landed / 44 * .3), t, .04); pourFilt.frequency.setTargetAtTime(700 + 2700 * fill, t, .08);
+    spillGain.gain.setTargetAtTime(Math.min(.22, spilled / 44 * .22), t, .05);
+    if (landed > 0 && landed < 3) tick(); }
+  const pouring = pours.length > 0 || stream.length > 0;
+  if (wasPouring && !pouring) { say(); buzz(spillTok ? [16, 30, 16] : 10); }
+  wasPouring = pouring;
+  // paint
+  pose = jarPose();
+  shx = shake > .3 ? (Math.random() - .5) * shake : 0; shy = shake > .3 ? (Math.random() - .5) * shake : 0;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (glOn) { drawGL(); ctx.clearRect(0, 0, cv.width, cv.height); } else ctx.drawImage(bg, 0, 0);
+  ctx.setTransform(s * dpr, 0, 0, s * dpr, shx * s * dpr, shy * s * dpr);
+  ctx.save(); ctx.translate(L.gx, L.gy); ctx.scale(L.kj, L.kj);
+  if (!glOn) drawJar(); drawScoop(); pTarget = drawScale(now); drawChalk();
+  ctx.restore();
+  if (!glOn) drawLoose2D();
+  drawStall(now);
+  const moving = pouring || busy || loose.length || fly.length || dust.length || slips.length || hovI >= 0 || shake > .3 || flash > .01 || heroT < 1.85 || (!reduced && introT < 1.3) ||
+    (!everTapped && !reduced) || now - copiedAt < 1700 || now < chalkUntil || chalkA > .02 || sheen.some(v => v < 1) || gest.some(v => v < 1) || tagDim.some((v, i) => Math.abs(v - (ctrlBtns[i].dim ? 1 : 0)) > .01) ||
+    live([needle, scoop, jarSp]) || (scoopA > .02 && scoopA < .98) || Math.abs(paper.v) > .5 || Math.abs(paper.p - pTarget) > .5 || live(wob) || live(squash) || live(tkt) || live(hov) || live(press) || live(tagH) || live(tagX);
+  awake = moving ? 90 : awake - 1;
+}
+
+// ── input ──
+function setHover(i) { if (i === hovI) return; hovI = i; if (i >= 0) { hopT = 0; hoverTick(); } wake(); }
+itemBtns.forEach((b, i) => {
+  b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') setHover(i); });
+  b.addEventListener('pointerleave', () => { if (hovI === i) setHover(-1); });
+});
+ctrlBtns.forEach((b, i) => {
+  b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { tagHover[i] = true; if (!b.dim) sheen[i] = 0; wake(); } });
+  b.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { tagPX[i] = clamp(e.offsetX / b.offsetWidth - .5, -.5, .5); wake(); } });
+  b.addEventListener('pointerdown', () => { tagHeld[i] = true; if (!b.dim) press[i].v += 9; wake(); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { if (tagHeld[i] && ev === 'pointerup' && !b.dim) sheen[i] = 0; tagHeld[i] = false; if (ev === 'pointerleave') tagHover[i] = false; wake(); });
+});
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  const k = e.key.toLowerCase(), n = parseInt(k, 10);
+  if (n >= 1 && n <= 7) { first(); pour(ITEMS[n - 1]); }
+  else if (k === 't') { first(); ctrlDo(0); } else if (k === 'e') { first(); ctrlDo(1); } else if (k === 'c') { first(); ctrlDo(2); } else if (k === 'm') { first(); toggleMute(); } else return;
+  wake();
+});
+addEventListener('resize', layout);
+if (window.visualViewport) visualViewport.addEventListener('resize', layout);
+document.addEventListener('visibilitychange', () => { if (document.hidden && AC) AC.suspend(); else wake(); });
+if (tier < 2 && !glInit()) { gl = null; tier = 2; }
+glOn = !!gl && tier < 2; glc.style.display = glOn ? '' : 'none';
+layout(); say(); requestAnimationFrame(frame);
+if (document.fonts && document.fonts.load) Promise.all([document.fonts.load('46px Yellowtail'), document.fonts.load('16px "Caveat Brush"')]).then(() => { paintBg(); wake(); }, () => {});
+})();
+</script>
+</body>
+</html>
