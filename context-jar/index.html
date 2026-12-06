@@ -82,9 +82,10 @@ const pile = document.createElement('canvas'), pctx = pile.getContext('2d');
 const under = document.createElement('canvas'), uctx = under.getContext('2d'); under.width = COLS; under.height = ROWS;
 const bg = document.createElement('canvas'), bctx = bg.getContext('2d');
 const sack = document.createElement('canvas'), sctx = sack.getContext('2d'), weave = document.createElement('canvas');
-weave.width = weave.height = 6; { const w = weave.getContext('2d');
-  w.fillStyle = 'rgba(110,76,24,.4)'; w.fillRect(0, 2, 3, 1); w.fillRect(3, 5, 3, 1); w.fillRect(5, 0, 1, 3); w.fillRect(2, 3, 1, 3);
-  w.fillStyle = 'rgba(255,240,205,.34)'; w.fillRect(0, 0, 3, 1); w.fillRect(3, 3, 3, 1); w.fillRect(3, 0, 1, 3); w.fillRect(0, 3, 1, 3); }
+weave.width = weave.height = 4; { const w = weave.getContext('2d');      // plain over-under cloth
+  w.fillStyle = 'rgba(110,76,24,.17)'; w.fillRect(2, 0, 2, 2); w.fillRect(0, 2, 2, 2);
+  w.fillStyle = 'rgba(255,240,205,.2)'; w.fillRect(0, 0, 2, 1); w.fillRect(2, 2, 2, 1); }
+const heaps = ITEMS.map(() => document.createElement('canvas'));
 let W = 0, H = 0, dpr = 1, s = 1, L = null, cs = 1, csy = 1, awake = 0, NOW = 0;
 const INKDOT = 'rgba(43,29,22,.5)', SIGN = 'Yellowtail,"Brush Script MT",cursive', HAND = '"Caveat Brush","Marker Felt","Comic Sans MS",cursive';
 const JAR = new Path2D('M44 150 Q24 152 24 176 L24 550 Q24 578 52 578 L228 578 Q256 578 256 550 L256 176 Q256 152 236 150 Z');
@@ -159,6 +160,8 @@ function layout() {
   }
   cs = (IW * L.kj * s * dpr) / COLS; csy = cs * CY / CELL;
   pile.width = Math.ceil(COLS * cs); pile.height = Math.ceil(ROWS * csy);
+  L.mx0 = land ? L.sacks[6] + 36 * L.sackK : 10; L.mx1 = bw - 10;
+  L.sv = L.sacks.map((_, i) => [1 + ((hash(i, 7) & 255) / 255 - .5) * .08, 1 + ((hash(i, 8) & 255) / 255 - .5) * .09, ((hash(i, 9) & 255) / 255 - .5) * (land ? .04 : 0)]);      // each sack: width, height, lean
   L.scOff = ((bw / 2) % 52 + 52) % 52 - 39; L.lean = L.sacks.map(x => clamp((GX(140) - x) / 260, -1, 1) * .07);
   loose.length = 0; fly.length = 0; if (!glOn) redrawPile(); paintBg(); paintSack(); placeButtons(); pose = jarPose(); wake();
 }
@@ -197,6 +200,14 @@ function paintSack() {
   c.beginPath(); c.moveTo(-17, -5); c.quadraticCurveTo(0, -.5, 13, -5); c.stroke(); c.setLineDash([]);
   c.strokeStyle = 'rgba(255,244,218,.4)'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(-16, -sh + 12); c.quadraticCurveTo(-19, -sh / 2, -15, -14); c.stroke();
   c.strokeStyle = C.burlapDark; c.lineWidth = 1.5; c.stroke(body);
+  // what each sack holds: a small heap of its own grains, lit from the upper left
+  ITEMS.forEach((it, i) => { const h = heaps[i], x = h.getContext('2d'); h.width = Math.ceil(52 * k); h.height = Math.ceil(30 * k); x.setTransform(k, 0, 0, k, 26 * k, 26 * k);
+    x.fillStyle = it.shades[2]; x.beginPath(); x.moveTo(-21, 4); x.quadraticCurveTo(0, -40, 21, 4); x.closePath(); x.fill(); x.fillStyle = 'rgba(30,15,8,.28)'; x.fill();
+    for (let r = 6; r >= -1; r--) { const y = -r * 2.9 + 1, hw = 19.5 * Math.sqrt(Math.max(0, 1 - (r + .6) / 7.6)), n = Math.max(1, Math.round(hw * 2 / 3.7));
+      for (let j = 0; j <= n; j++) { const hs = hash(i * 53 + r * 7 + 40, j), bx = (n ? -hw + 2 * hw * j / n : 0) + ((hs & 255) / 255 - .5) * 1.5 + (r & 1) * 1.2, by = y + ((hs >> 8 & 255) / 255 - .5) * 1.2;
+        x.fillStyle = it.shades[hs >> 16 & 3]; x.beginPath(); x.arc(bx, by, 2.25, 0, 6.2832); x.fill(); x.fillStyle = 'rgba(30,15,8,.3)'; x.fill();
+        x.fillStyle = it.shades[hs >> 16 & 3]; x.beginPath(); x.arc(bx - .35, by - .4, 1.8, 0, 6.2832); x.fill();
+        x.fillStyle = 'rgba(255,255,255,.42)'; x.beginPath(); x.arc(bx - .85, by - .95, .6, 0, 6.2832); x.fill(); } } });
 }
 
 // ── light, glass and grains in WebGL; the 2D painter further down stays as the fallback ──
@@ -265,24 +276,26 @@ void main(){
   float d=sdJar(vL);
   float ins=1.-smoothstep(-.8,.8,d);
   if(ins<=0.)discard;
-  float ta=.17+.2*smoothstep(-18.,0.,d);
-  vec4 o=vec4(vec3(1.,.914,.69)*ta,ta);
+  float ta=.2+.2*smoothstep(-18.,0.,d);
+  vec4 o=vec4(vec3(1.,.94,.76)*ta,ta*.45);
   vec2 f=vec2((vL.x-IX)/CELL,(IBOT-vL.y)/(CY*uP.x));
   if(f.x>=0.&&f.x<89.&&f.y>=0.&&f.y<161.&&uP.y>0.){
     vec2 c0=floor(f),fr=f-c0;
     float id0=cell(c0);
     vec4 pc=vec4(0.);
     {
-      vec2 sg=vec2(fr.x>.5?1.:-1.,fr.y>.5?1.:-1.);
+      float S=id0>7.5?1.5:1.;vec2 g=f*S,g0=floor(g),gr=g-g0;      // a tamped layer is the same beads on a finer lattice
+      vec2 sg=vec2(gr.x>.5?1.:-1.,gr.y>.5?1.:-1.);
       float best=9.;vec3 un=vec3(0.);float hu=0.;
       for(int i=0;i<4;i++){
-        vec2 c=c0+vec2((i==1||i==3)?sg.x:0.,i>1?sg.y:0.);
-        float id=i==0?id0:cell(c);
-        if(id>.5){
+        vec2 c=g0+vec2((i==1||i==3)?sg.x:0.,i>1?sg.y:0.);
+        float id=cell(floor((c+.5)/S));
+        if(id>.5&&abs(step(7.5,id)-step(1.2,S))<.5){
           float ha=h1(c),hb=h1(c+17.3),pr=step(7.5,id);
-          vec2 du=(f-c-.5)*vec2(1.,RAT*uP.x);
+          float rs=(mod(c.y,2.)-.5)*.34;
+          vec2 du=(g-c-.5-vec2(rs,0.))*vec2(1.,RAT*uP.x);
           if(hu<.5&&dot(du,du)<.56){hu=1.;un=pal(id,1.)*mix(1.,.8,pr);}
-          vec2 dv=(f-(c+.5+(vec2(ha,hb)-.5)*mix(.5,.25,pr)))*vec2(mix(1.,.92,pr),RAT*uP.x*mix(1.,1.35,pr))/.6;
+          vec2 dv=(g-(c+.5+vec2(rs,0.)+(vec2(ha,hb)-.5)*.34))*vec2(1.,RAT*uP.x)/(.54+.12*fract(ha*13.));
           float r2=dot(dv,dv);
           if(r2<1.&&r2<best){
             best=r2;
@@ -302,7 +315,8 @@ void main(){
       pc.rgb*=up<.5?1.16:1.;
       pc.rgb*=(1.06-.16*(vL.x-IX)/IW)*mix(.74,1.,smoothstep(8.,24.,-d));
       pc.rgb+=uP.z*.10;
-      pc.a*=uP.y;
+      vec2 qi=vL-vec2(140.,363.);float ri=qi.y>0.?27.:14.;vec2 qq=abs(qi)-vec2(107.,207.5)+ri;
+      pc.a*=uP.y*(1.-smoothstep(-1.,.8,min(max(qq.x,qq.y),0.)+length(max(qq,0.))-ri));
       o=vec4(pc.rgb*pc.a+o.rgb*(1.-pc.a),pc.a+o.a*(1.-pc.a));
     }
   }
@@ -316,15 +330,18 @@ float spk(vec2 p,vec2 c,float ph){vec2 q=abs(p-c);return uG.z*(.6+.4*sin(uG.x*13
 void main(){
   vec2 p=vL;vec4 o=vec4(0.);
   float d=sdJar(p);
+  float ins=1.-smoothstep(-.8,.8,d);
   if(uG.w>-500.&&p.y>uG2.x){
-    float rod=max(abs(p.x-140.)-6.,p.y-uG.w-2.);
-    o=over(o,vec3(.66,.52,.25)*(1.-.25*smoothstep(-6.,6.,p.x-140.)),1.-smoothstep(-.6,.6,rod));
-    float pl=sdB(p,vec2(140.,uG.w+6.),vec2(103.,6.),4.);
-    vec3 pc=mix(vec3(.93,.81,.56),vec3(.83,.68,.40),smoothstep(uG.w,uG.w+12.,p.y));
-    pc=mix(pc,vec3(.66,.52,.25),smoothstep(-1.8,-.6,pl));
+    vec3 en=vec3(.122,.235,.533);
+    o=over(o,vec3(.11,.06,.04),ins*.34*step(uG.w+11.,p.y)*(1.-smoothstep(0.,18.,p.y-uG.w-12.))*(1.-smoothstep(97.,108.,abs(p.x-140.))));
+    float rod=max(abs(p.x-140.)-5.,p.y-uG.w-2.),rx=(p.x-137.6)/1.2;
+    o=over(o,en*(1.3-.55*smoothstep(-5.,5.,p.x-140.))+.3*exp(-rx*rx),1.-smoothstep(-.6,.6,rod));
+    float pl=sdB(p,vec2(140.,uG.w+4.),vec2(104.,8.),4.5);
+    vec3 pc=en*mix(1.45,.78,smoothstep(uG.w-4.,uG.w+12.,p.y));
+    pc+=.34*(1.-smoothstep(0.,1.4,abs(p.y-uG.w+1.4)))*step(abs(p.x-140.),97.);
+    pc=mix(pc,en*.5,smoothstep(-1.8,-.5,pl));
     o=over(o,pc,1.-smoothstep(-.6,.6,pl));
   }
-  float ins=1.-smoothstep(-.8,.8,d);
   float th=smoothstep(-12.,0.,d)*ins;
   o=over(o,vec3(1.),th*th*.30);
   o=over(o,vec3(1.,.98,.9),ins*(1.-smoothstep(24.,120.,p.x))*.10);
@@ -334,12 +351,13 @@ void main(){
   o=over(o,vec3(1.),(1.-smoothstep(-1.5,1.5,sdB(p,vec2(240.5,335.),vec2(2.5,125.),2.5)))*.24);
   o=over(o,vec3(1.),(1.-smoothstep(-1.,1.,sdB(p,vec2(140.,573.5),vec2(86.,1.2),1.2)))*.3);
   float w=(p.x-24.)+(p.y-150.)*.5+sin(uG.x*.5)*3.;
-  o=over(o,vec3(1.),ins*(smoothstep(58.,74.,w)*(1.-smoothstep(104.,120.,w))+.6*smoothstep(130.,137.,w)*(1.-smoothstep(147.,154.,w)))*(1.-smoothstep(220.,430.,p.y))*.085);
+  o=over(o,vec3(1.),ins*(smoothstep(58.,74.,w)*(1.-smoothstep(104.,120.,w))+.6*smoothstep(130.,137.,w)*(1.-smoothstep(147.,154.,w)))*(1.-smoothstep(240.,470.,p.y))*.15);
   vec2 sp=(p-vec2(41.,171.))/vec2(5.,9.);
   o=over(o,vec3(1.),exp(-dot(sp,sp))*(.6+.12*sin(uG.x*1.3)));
   float u=(p.x-24.)/232.*.7+(p.y-150.)/428.*.3,ga=(u-uG.y)/.06,gb=(u-uG.y+.13)/.025;
   o=over(o,vec3(1.),ins*(exp(-ga*ga)+.5*exp(-gb*gb))*.5);
-  o=over(o,vec3(1.,.96,.82),ins*uG.z*(.55+.45*smoothstep(-50.,0.,d)));
+  float fy=(p.y-150.)/120.;
+  o=over(o,vec3(1.,.96,.82),ins*uG.z*min(1.,.1+.9*exp(-fy*fy)+.5*smoothstep(-14.,0.,d)));
   o=over(o,vec3(1.),min(1.,spk(p,vec2(54.,196.),0.)+spk(p,vec2(231.,236.),2.1)+spk(p,vec2(72.,428.),4.)+spk(p,vec2(214.,516.),1.2)+spk(p,vec2(150.,168.),3.1)));
   float lit=clamp(.75-(p.x-140.)/400.-(p.y-364.)/900.,0.,1.);
   o=over(o,vec3(1.),(1.-smoothstep(1.1,2.3,abs(d)))*min(1.,.5+.5*lit+uG.z*.4));
@@ -414,7 +432,7 @@ function shadow(cx, cy, hw, hh, r, soft, a) {
     sb[o] = cx + lx; sb[o + 1] = cy + ly; sb[o + 2] = lx; sb[o + 3] = ly; sb[o + 4] = hw; sb[o + 5] = hh; sb[o + 6] = Math.min(r, hw, hh); sb[o + 7] = soft; sb[o + 8] = a; }
   sn++;
 }
-const DUSTC = [1, .96, .85], mX = m => GX(140) + ((m.c - 120) * 3 + (m.j - .5) * 1.8) * L.kj, mY = m => L.counterY + 15 - (m.r * 2.5 + 1.6 + (m.j * 7 % 1) * .8) * L.kj;
+const DUSTC = [1, .96, .85], mX = m => GX(140) + ((m.c - 120) * 3 + (m.r & 1) * 1.5 + (m.j - .5) * 1.4) * L.kj, mY = m => L.counterY + 15 - (m.r * 2.5 + 1.6 + (m.j * 7 % 1) * .8) * L.kj;
 function drawGL() {
   const g = gl, k = L.kj, po = pose, vx = 2 / L.bw, vy = -2 / L.av;
   g.viewport(0, 0, glc.width, glc.height);
@@ -433,20 +451,24 @@ function drawGL() {
   g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
   // 2. soft shadows under everything the 2D layer draws
   g.enable(g.BLEND); sn = 0;
-  const scx = 322 + L.sdx, sk = L.sackK, sh = L.sackH, up = 1 - po.lift / 30;
-  shadow(GX(140) + 14 * k, GY(364) + 6 * k, 112 * k, 208 * k, 26 * k, 20 * k, .12 * (.4 + .6 * up));
-  shadow(GX(140), GY(581), (122 - po.lift * .5) * k, 8 * k, 8 * k, 5 * k, .18 + .2 * up);
+  const scx = 322 + L.sdx, sk = L.sackK, sh = L.sackH, lf = Math.min(po.lift, 30), up = 1 - lf / 30, jv = po.gone ? 0 : clamp(1 - (po.lift - 30) / 140, 0, 1);
+  shadow(GX(140) + 14 * k, GY(364) + 6 * k, 112 * k, 208 * k, 26 * k, 20 * k, .12 * (.4 + .6 * up) * jv);
+  shadow(GX(140), GY(581), (122 - lf * .5) * k, 8 * k, 8 * k, 5 * k, (.18 + .2 * up) * jv);
   shadow(GX(scx) + 5 * k, GY(236) + 7 * k, 54 * k, 54 * k, 54 * k, 7 * k, .3);
   shadow(GX(scx + 2) + 4 * k, GY(292 + paper.p / 2) + 5 * k, 52 * k, paper.p / 2 * k, 2, 6 * k, .22);
-  shadow(GX(184) + 8 * k, GY(124) + 13 * k, 44 * k, 13 * k, 13 * k, 9 * k, .14);
+  shadow(GX(scp.x - 16) + 8 * k, GY(scp.y - 4) + 13 * k, 44 * k, 13 * k, 13 * k, 9 * k, .14);
+  for (let sd = -1; sd < 2; sd += 2) { let a = 999, b = -1, n = 0; for (let c = sd < 0 ? 0 : 155; c <= (sd < 0 ? 85 : 240); c++) if (mh[c]) { n += mh[c]; if (c < a) a = c; b = c; }
+    if (n) shadow(GX(140) + ((a + b) / 2 - 120) * 3 * k + 3 * k, L.counterY + 16, ((b - a) / 2 * 3 + 6) * k, 4 * k, 4 * k, 5 * k, Math.min(.34, .08 + n * .004)); }
   L.ctrl.forEach((r, i) => { const lf = Math.max(0, -tagDy[i]); shadow(r.x + r.w / 2 + 1 + lf * .5, r.y + r.h / 2 + 4 + lf, r.w / 2, r.h / 2, 6, 4 + lf * 1.5, .42 - lf * .03); });
   L.sacks.forEach((x, i) => { const lf = 5 * hov[i].p + tkt[i].p;
     shadow(x + 9 * sk, L.by - sh * sk * .5, 21 * sk, sh * sk * .5, 8, 9 * sk, .22); shadow(x, L.by + 1, 27 * sk, 5 * sk, 5 * sk, 4 * sk, .4);
-    shadow(x + 3 + lf * .3, L.by - (sh + 56.5 + lf) * sk + 4 + lf * .4, 23 * sk, 19.5 * sk, 3, 4 + lf * .4, .2); });
+    shadow(x + 3 + lf * .3, L.by - (sh * L.sv[i][1] + 56.5 + lf) * sk + 4 + lf * .4, 23 * sk, 19.5 * sk, 3, 4 + lf * .4, .2); });
   p = P.sh; g.useProgram(p.p); g.bindBuffer(g.ARRAY_BUFFER, B.dyn); g.bufferData(g.ARRAY_BUFFER, sb.subarray(0, sn * 54), g.DYNAMIC_DRAW);
   attrs(p, 9, [['aPos', 2, 0], ['aLoc', 2, 2], ['aHalf', 2, 4], ['aPar', 3, 6]]);
   g.uniformMatrix3fv(p.u.uM, false, IDM); g.uniform4f(p.u.uV, vx, vy, shx, shy); g.drawArrays(g.TRIANGLES, 0, sn * 6);
   // 3. inside the jar
+  if (!po.gone) {
+  if (po.lift > 30) { g.enable(g.SCISSOR_TEST); g.scissor(0, 0, glc.width, Math.round(glc.height * (1 - (L.fascia + 13) / L.av))); }      // a jar being set down comes out from under the awning
   p = P.jar; g.useProgram(p.p); g.bindBuffer(g.ARRAY_BUFFER, B.jar); attrs(p, 2, [['aPos', 2, 0]]);
   g.uniformMatrix3fv(p.u.uM, false, JM); g.uniform4f(p.u.uV, vx, vy, shx, shy); g.uniform1i(p.u.uCells, 1); g.uniform1i(p.u.uPal, 2); g.uniform4f(p.u.uP, po.sq, po.alpha, hot, 0);
   g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
@@ -461,8 +483,10 @@ function drawGL() {
   g.uniformMatrix3fv(p.u.uM, false, JM); g.uniform4f(p.u.uV, vx, vy, shx, shy);
   g.uniform4f(p.u.uG, reduced ? 0 : lightT, glint, Math.min(1, flash), po.ty === null ? -999 : po.ty); g.uniform2f(p.u.uG2, (L.fascia + 13 - L.gy) / k, 0);
   g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+  g.disable(g.SCISSOR_TEST);
+  }
   // 5. grains in front of the glass: the spill, the mound on the counter, the little flourishes
-  for (const m of mound) pt(mX(m), mY(m), 3.6 * k, ITEMS[m.ci - 1].rgb, .85 + m.j * .3, 1);
+  for (const m of mound) pt(mX(m), mY(m), 4.2 * k, ITEMS[m.ci - 1].rgb, .85 + m.j * .3, 1);
   for (let i = 0; i < loose.length; i++) { const q = loose[i]; pt(q.x, q.y, 3.6 * k, ITEMS[q.ci - 1].rgb, q.sh, q.rest > .9 ? Math.max(0, 1 - (q.rest - .9) / .6) : 1); }
   for (const q of fly) pt(q.x, q.y, 3.6 * k, ITEMS[q.ci - 1].rgb, q.sh, 1);
   flush(IDM, 0);
@@ -481,17 +505,17 @@ function perf(ms) {
 // ── buttons: real DOM targets over the painted stall ──
 const ui = document.getElementById('ui'), statusEl = document.getElementById('status');
 const mk = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', label);
-  b.addEventListener('click', e => { e.preventDefault(); first(); fn(); wake(); }); ui.appendChild(b); return b; };
+  b.addEventListener('click', e => { e.preventDefault(); first(); fn(e); wake(); }); ui.appendChild(b); return b; };
 const itemBtns = ITEMS.map(it => mk('Pour ' + it.aria, () => pour(it)));
 const ctrlBtns = [mk('Tamp down: compact what is in the jar', () => ctrlDo(0)), mk('Tip out: empty the jar', () => ctrlDo(1)), mk('Copy a line about my jar', () => ctrlDo(2))];
 function ctrlDo(i) { if ((i === 0 ? tamp() : i === 1 ? tip() : copy()) === false) return; gest[i] = 0; if (i === 2 && !reduced) slips.push({t: 0}); }
-const muteBtn = mk('Sound on or off', toggleMute);
+const muteBtn = mk('Sound on or off', toggleMute), jarBtn = mk('The jar: tap it and the glass cracks, a few more taps break it', tapJar);
 function placeButtons() {
   const put = (b, x, y, w, h) => { b.style.left = x * s + 'px'; b.style.top = y * s + 'px'; b.style.width = w * s + 'px'; b.style.height = h * s + 'px'; };
   const k = L.sackK, top = L.by - (L.sackH + 78) * k;
   itemBtns.forEach((b, i) => put(b, L.sacks[i] - 26 * k, top, 52 * k, L.by - top));
   ctrlBtns.forEach((b, i) => put(b, L.ctrl[i].x, L.ctrl[i].y, L.ctrl[i].w, L.ctrl[i].h));
-  put(muteBtn, L.mute.x, L.mute.y, L.mute.w, L.mute.h);
+  put(muteBtn, L.mute.x, L.mute.y, L.mute.w, L.mute.h); put(jarBtn, GX(28), GY(152), 224 * L.kj, 428 * L.kj);
 }
 
 // ── sound: everything synthesized ──
@@ -524,6 +548,11 @@ function puff(v) {
   src.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(180, t + .3);
   g.gain.setValueAtTime(.5 * v, t); g.gain.exponentialRampToValueAtTime(.001, t + .34); src.connect(f); f.connect(g); g.connect(master); src.start(t, Math.random()); src.stop(t + .36);
 }
+function crash(v, hp, dur) {      // glass: a burst of bright noise
+  if (!AC) return; const t = AC.currentTime, src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  src.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = hp; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  src.connect(f); f.connect(g); g.connect(master); src.start(t, Math.random()); src.stop(t + dur + .02);
+}
 const hoverTick = () => { if (AC && AC.state === 'running') tone(1700, 1300, .035, .04, 'triangle'); };
 const buzz = p => { if (!reduced && navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} };
 function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : .9; if (!muted) tone(660, 990, .09, .15); }
@@ -537,6 +566,9 @@ const hov = ITEMS.map(() => ({p: 0, v: 0})), tkt = ITEMS.map(() => ({p: 0, v: 0}
 const tagHeld = [false, false, false], tagHover = [false, false, false], tagPX = [0, 0, 0], tagX = [0, 1, 2].map(() => ({p: 0, v: 0})), sheen = [9, 9, 9], gest = [9, 9, 9], slips = [], fly = [], dust = [];
 const mound = [], mh = new Uint8Array(241);      // what spilled stays on the counter, as a low heap either side of the jar
 let hovI = -1, hopT = 0, chalkA = 0, chalkPred = null, chalkUntil = 0, heroT = 9, heroArmed = true, introT = 0, idleN = 0;
+const scp = {x: 200, y: 128, r: -28}, cracks = [], shards = [];      // where the scoop is; the cracks in the glass; flying glass
+let trip = null, lastP = null, load = 0, loadLv = 0, crackN = 0, creepT = 0, broke = 0, boom = null;
+const crackPt = {x: 140, y: 360}, HOLD = [9, 9, .85, .6, .35];      // how full a jar with this many cracks can get before it gives
 let spillAllow = 40, scoopCi = 0, scoopA = 0, busy = null, shake = 0, copiedAt = -1e9, landed = 0, spilled = 0, wasPouring = false;
 
 function pour(it) {
@@ -545,27 +577,48 @@ function pour(it) {
   if (it.endless) {
     const j = pours.findIndex(p => p.it === it);
     if (j >= 0) { pours.splice(j, 1); tone(500, 300, .08, .15); return; }
-    chalkPred = predict(it); pours.push({it, left: Infinity, rate: 2600, acc: 0});
+    chalkPred = predict(it); pours.push({it, left: Infinity, chunk: 3400, rate: 2600, acc: 0, hold: reduced ? Infinity : 0});
   } else {
-    const n = Math.max(1, Math.round(it.tokens / TOK)), dur = Math.min(6, .3 + Math.pow(n, .62) / 55);
-    chalkPred = predict(it); pours.push({it, left: n, rate: n / dur, acc: 1}); counts[it.id]++;
+    const n = Math.max(1, Math.round(it.tokens / TOK)), dur = Math.min(6, .3 + Math.pow(n, .62) / 55), ch = n <= 1200 ? n : Math.ceil(n / Math.min(5, Math.ceil(n / 3800)));      // a big pour takes several scoopfuls
+    chalkPred = predict(it); pours.push({it, left: n, chunk: ch, rate: reduced ? n / dur : ch / Math.min(1.3, .2 + Math.sqrt(ch) / 40), acc: 1, hold: reduced ? n : 0}); counts[it.id]++;
   }
-  scoopCi = it.ci; tone(520 + i * 70, 780 + i * 70, .07, .16);
-  // a handful hops from the sack to the scoop, and the chalk mark flashes where this pour will end
-  chalkUntil = NOW + 520;
-  if (!reduced) for (let j = 0; j < 10; j++) fly.push({arc: -j * .02, x0: L.sacks[i] + (Math.random() - .5) * 22 * L.sackK, y0: L.by - (L.sackH + 5) * L.sackK, o: Math.random(), x: 0, y: -99, ci: it.ci, sh: .85 + Math.random() * .3});
+  if (reduced) scoopCi = it.ci; tone(520 + i * 70, 780 + i * 70, .07, .16);
+  chalkUntil = NOW + 520;      // the chalk mark shows where this pour will end, and stays until the grains are falling
+}
+// a real scoop: it goes to the sack, digs out a scoopful (a pinch for a small pour, a heap for a big one), carries it back and empties it into the jar,
+// as many times as the pour needs; nothing pours while it is away
+const lvOf = n => clamp(Math.pow(n / 400, .45), .12, 1);
+function stepScoop(dt) {
+  const home = -28 - 20 * scoop.p;
+  if (!trip) { scp.x = 200; scp.y = 128; scp.r = home;
+    if (reduced || !pours.length || pours.some(p => p.hold > 0)) return;
+    const p = pours[(pours.indexOf(lastP) + 1) % pours.length], i = p.it.ci - 1, k = L.kj, x = (L.sacks[i] - L.gx) / k, y = (L.by - (L.sackH * L.sv[i][1] + 10) * L.sackK - L.gy) / k;
+    let n = 0; for (const q of pours) if (q.it === p.it) n += Math.min(q.left, q.chunk);
+    trip = {t: 0, i, x, y, dug: false, lv: lvOf(n), dur: clamp(.28 + Math.hypot(x - 200, y - 128) * k / 3200, .34, .46)}; }
+  // one sweep out and one sweep back, each easing from rest to rest; a pinch only dips the nose, a heap digs in
+  const T = trip, e = u => u * u * u * (u * (u * 6 - 15) + 10), t = T.t = Math.min(1, T.t + dt / T.dur), ox = T.x + 13, oy = T.y - 46 + 12 * T.lv, dive = -50 - 22 * T.lv;
+  if (t < .46) { const u = e(t / .46); scp.x = 200 + (ox - 200) * u; scp.y = 128 + (oy - 128) * u - 46 * Math.sin(u * Math.PI); scp.r = home + (dive - home) * u; }
+  else { const u = e((t - .46) / .54), w = Math.min(1, (t - .46) / .2); scp.x = ox + (200 - ox) * u; scp.y = oy + (128 - oy) * u - 46 * Math.sin(u * Math.PI); scp.r = dive + (-18 - dive) * w * (2 - w) + (home + 18) * u; }
+  if (!T.dug && t >= .46) { T.dug = true; let n = 0;
+    for (const p of pours) if (p.it.ci - 1 === T.i && !p.hold) { p.hold = Math.min(p.left, p.chunk); n += p.hold; lastP = p; }
+    load = n; loadLv = n ? lvOf(n) : 0; scoopCi = T.i + 1; squash[T.i].v -= 1 + 2 * loadLv; wob[T.i].v += 3 * loadLv; puff(.08 + .2 * loadLv);
+    const k = L.sackK, y0 = L.by - (L.sackH + 9) * k;
+    for (let j = Math.round(1 + 5 * loadLv); j > 0; j--) fly.push({x: L.sacks[T.i] + (Math.random() - .5) * 26 * k, y: y0, y0, vx: (Math.random() - .5) * 90, vy: -(80 + Math.random() * 90) * Math.sqrt(k), ci: T.i + 1, sh: .85 + Math.random() * .3}); }
+  if (t >= 1) trip = null;
 }
 function predict(it) {
   let pend = stream.length; for (const p of pours) if (p.left < Infinity) pend += p.left;
   const n = it.endless ? Infinity : Math.max(1, Math.round(it.tokens / TOK)), fits = filled + pend + n <= openCells && !pours.some(p => p.it.endless);
   return {fits, y: fits ? IBOT - (filled + pend + n) / openCells * IH : 160, label: fits ? '+' + it.amt : 'won’t fit', v: fits ? Math.min(1, (shownTok() + pend * TOK + it.tokens) / CAP) : 1.04};
 }
-function moundAdd(x, ci) {
-  if (x < 4 || x > L.bw - 4 || mound.length >= 1500) return false;
-  let c = Math.round((x - GX(140)) / (3 * L.kj)) + 120; if (c < 0 || c > 240) return false;
-  for (let i = 0; i < 40; i++) { const l = c > 0 ? mh[c] - mh[c - 1] : -9, r = c < 240 ? mh[c] - mh[c + 1] : -9;
-    if (l >= 2 || r >= 2) c += l > r ? -1 : r > l ? 1 : c < 120 ? -1 : 1; else break; }
-  if (mh[c] >= 9) return false;
+function moundAdd(x, ci, again) {
+  if (mound.length >= 1500) return false;
+  const jc = GX(140), u = 3 * L.kj, sd = x < jc ? -1 : 1, lo = sd < 0 ? Math.max(0, Math.ceil((L.mx0 - jc) / u) + 120) : 155, hi = sd < 0 ? 85 : Math.min(240, Math.floor((L.mx1 - jc) / u) + 120);
+  if (lo > hi) return !again && moundAdd(2 * jc - x, ci, 1);
+  let c = clamp(120 + sd * Math.round(57 + Math.max(0, Math.abs(x - jc) / u - 40) * .25), lo, hi);
+  for (let i = 0; i < 40; i++) { const l = c > lo ? mh[c] - mh[c - 1] : -9, r = c < hi ? mh[c] - mh[c + 1] : -9;
+    if (l >= 2 || r >= 2 || ((l >= 1 || r >= 1) && Math.random() < .75)) c += l > r ? -1 : r > l ? 1 : sd; else break; }      // a loose slope, about twenty-five degrees
+  if (mh[c] >= Math.min(16, Math.max(2, Math.ceil((hi - lo + 1) * .55)))) return !again && moundAdd(2 * jc - x, ci, 1);      // no room on this side: it joins the heap on the other
   mound.push({c, r: mh[c]++, ci, j: Math.random()}); return true;
 }
 function sweepMound() {
@@ -591,8 +644,9 @@ function spillFrom(xLocal, ci, w) {
 function stepPours(dt) {
   const tip = scoopTip(), sway = Math.sin(NOW * .0021) * 9 + Math.sin(NOW * .0047) * 4;      // the hand wanders, so the heap is not a roof
   for (let i = pours.length - 1; i >= 0; i--) {
-    const p = pours[i]; p.acc += p.rate * dt;
-    let n = Math.min(Math.floor(p.acc), p.left); p.acc -= n; p.left -= n;
+    const p = pours[i]; if (trip || !p.hold) continue; p.acc += p.rate * dt;
+    let n = Math.min(Math.floor(p.acc), p.hold); p.acc -= n; p.hold -= n; p.left -= n;
+    if (n && !p.go) { p.go = true; chalkUntil = Math.max(chalkUntil, NOW + 450); }
     if (p.it.endless) linuxTok += n * p.it.w;
     while (n-- > 0) {
       const col = clamp(Math.round(COLS / 2 + sway + (Math.random() + Math.random() + Math.random() - 1.5) * 9), 0, COLS - 1);
@@ -620,7 +674,7 @@ function stepLoose(dt) {
     else if (g.hw && !g.hit) g.vx *= 1 - drag * dt;
     if (g.y >= g.ground) { g.y = g.ground;
       if (!g.hit) { g.hit = true; if (g.hw) g.vx = (Math.random() - (L.land ? .5 : g.x < jc ? .2 : .5)) * 110; }
-      if (Math.abs(g.vy) < 130) { if (g.hw && moundAdd(g.x, g.ci)) { loose[i] = loose[loose.length - 1]; loose.pop(); continue; } g.rest = .001; } else { g.vy *= -.32; g.vx *= .55; } }
+      if (Math.abs(g.vy) < 130) { if ((g.hw || g.md) && moundAdd(g.x, g.ci)) { loose[i] = loose[loose.length - 1]; loose.pop(); continue; } g.rest = .001; } else { g.vy *= -.32; g.vx *= .55; } }
   }
 }
 
@@ -645,6 +699,7 @@ function commitTamp(m, k) {
       cells[x + y * COLS] = ci + 7; cnt[ci]++; hgt[x]++; filled++; jarTok += TOK;
     }
   }
+  if (crackN && crackN < 4) crackAt(60 + Math.random() * 160, IBOT - k * CY - 20, ++crackN); else if (crackN) for (let i = 0; i < 4; i++) creep();      // the thump does cracked glass no good
   tamps++; cellsDirty = true; heroArmed = true; if (!glOn) redrawPile(); thud(1); puff(1); buzz([30, 40, 18]); shake = reduced ? 0 : 7; say();
   if (!reduced) { jarSp.v += 6;      // the glass gives a little, and dust comes up off the pressed layer
     for (let i = 0; i < 44; i++) dust.push({x: IX + Math.random() * IW, y: IBOT - k * CY - Math.random() * 8, vx: (Math.random() - .5) * 46, vy: -(18 + Math.random() * 70), life: 0, max: .45 + Math.random() * .55, size: 12 + Math.random() * 20}); }
@@ -655,12 +710,61 @@ function tip() {
   for (let i = 0; i < 420 && filled; i++) { const x = Math.random() * COLS | 0, y = base[x] + Math.random() * (hgt[x] - base[x]) | 0, ci = cells[x + y * COLS]; if (ci) sample.push((ci - 1) % 7 + 1); }
   busy = {kind: 'tip', t: 0, sample, drained: 0, cleared: false}; tone(260, 520, .25, .12, 'triangle');
 }
-function clearJar() {
+function emptyJar() {
   cells.fill(0); cnt.fill(0); cellsDirty = true; heroArmed = true; for (let x = 0; x < COLS; x++) hgt[x] = base[x];
-  filled = 0; jarTok = 0; spillTok = 0; tamps = 0; linuxTok = 0; ITEMS.forEach(it => counts[it.id] = 0);
+  filled = 0; jarTok = 0; tamps = 0;
+}
+function clearJar() { emptyJar(); spillTok = 0; linuxTok = 0; broke = 0; ITEMS.forEach(it => counts[it.id] = 0); }
+// the glass takes four knocks, each worse than the last, and breaks on the fifth; a cracked jar also gives way if it is filled past what its cracks can hold
+function tapJar(e) {
+  if (busy) return;
+  const r = e && e.detail ? jarBtn.getBoundingClientRect() : null, k = L.kj * s;
+  const x = r ? clamp(28 + (e.clientX - r.left) / k, 48, 232) : 80 + Math.random() * 120, y = r ? clamp(152 + (e.clientY - r.top) / k, 176, 556) : 240 + Math.random() * 240;
+  if (++crackN > 4) return burst(x, y);
+  const v = crackN / 4; crackAt(x, y, crackN); for (let i = 1; i < crackN; i++) creep();
+  tone(3700 - 900 * v, 2700 - 900 * v, .07, .13, 'triangle'); crash(.2 + .3 * v, 5200, .08 + .1 * v); buzz(crackN > 2 ? [10, 30, 14] : 10);
+  if (!reduced) { jarSp.v += 2 + 3 * v; shake = 1 + 3 * v; }
+  statusEl.textContent = ['', 'The glass chipped.', 'The glass cracked.', 'The cracks are spreading. A full jar will not hold.', 'The jar is about to break.'][crackN];
+}
+function crackAt(x, y, lv) {
+  const n = 3 + lv, lo = [0, 9, 26, 52, 80][lv], hi = [0, 20, 70, 120, 165][lv], a0 = Math.random() * 6.283; crackPt.x = x; crackPt.y = y;
+  for (let i = 0; i < n; i++) {
+    let a = a0 + i * 6.283 / n + (Math.random() - .5) * .5, px = x, py = y; const p = [x, y], len = lo + Math.random() * (hi - lo);
+    for (let d = 0; d < len;) { const st = 6 + Math.random() * 11; a += (Math.random() - .5) * .7; px += Math.cos(a) * st; py += Math.sin(a) * st; p.push(px, py); d += st;
+      if (lv > 2 && Math.random() < .25) { const b = a + (Math.random() < .5 ? -1 : 1) * (.6 + Math.random() * .5);
+        cracks.push({p: [px, py, px + Math.cos(b) * 11, py + Math.sin(b) * 11, px + Math.cos(b + .3) * 21, py + Math.sin(b + .3) * 21], t0: NOW + 90}); } }
+    cracks.push({p, t0: NOW});
+  }
+}
+function creep() {      // a crack that is already there runs a little further
+  if (!cracks.length || cracks.length > 110) return;
+  const c = cracks[Math.random() * cracks.length | 0].p, n = c.length, p = [c[n - 2], c[n - 1]]; let a = Math.atan2(c[n - 1] - c[n - 3], c[n - 2] - c[n - 4]) + (Math.random() - .5) * 1.2, px = p[0], py = p[1];
+  for (let j = 2 + Math.random() * 3 | 0; j > 0; j--) { const st = 6 + Math.random() * 9; a += (Math.random() - .5) * .7; px += Math.cos(a) * st; py += Math.sin(a) * st; p.push(px, py); }
+  cracks.push({p, t0: NOW});
+}
+function burst(x, y) {
+  stopPours(); const k = L.kj, grain = () => { const cx = Math.random() * COLS | 0, cy = base[cx] + Math.random() * (hgt[cx] - base[cx]) | 0, ci = cells[cx + cy * COLS]; return ci ? [cx, cy, (ci - 1) % 7 + 1] : null; };
+  spillTok += jarTok; jarTok = 0; broke++;      // everything it held is on the counter now
+  if (reduced) { for (let i = 0; i < 260 && filled; i++) { const q = grain(); if (q) moundAdd(GX(140) + (Math.random() < .5 ? -1 : 1) * (125 + Math.random() * 60) * k, q[2]); } }
+  else {      // what was inside goes both ways and heaps up on the counter, and the glass goes everywhere
+    for (let i = 0; i < 900 && filled; i++) { const q = grain(); if (!q) continue;
+      const lx = IX + (q[0] + .5) * CELL, sd = Math.abs(lx - 140) < 20 ? (Math.random() < .5 ? -1 : 1) : Math.sign(lx - 140);
+      loose.push({x: GX(lx), y: GY(IBOT - (q[1] + .5) * CY), vx: sd * (170 + Math.random() * 360), vy: -Math.random() * 380, ci: q[2], sh: .85 + Math.random() * .3, ground: L.counterY + 6 + Math.random() * 14, rest: 0, rim: false, md: true}); }
+    for (let i = 0; i < 130; i++) { const big = i < 44, lx = 28 + Math.random() * 224, ly = 150 + Math.random() * 426, dx = lx - x, dy = ly - y, d = Math.hypot(dx, dy) + 30, r = (big ? 7 + Math.random() * 14 : 2 + Math.random() * 5) * k, v = big ? 1 : 1.5;
+      shards.push({x: GX(lx), y: GY(ly), vx: (dx / d * (180 + Math.random() * 460) + (lx - 140) * 1.8) * v, vy: (dy / d * 300 - 150 - Math.random() * 420) * v, a: Math.random() * 6.283, va: (Math.random() - .5) * 18, big,
+        life: 0, max: (big ? 1 : .7) + Math.random() * .7, g: L.counterY + 8 + Math.random() * 16, p: [0, 1, 2].map(j => [Math.cos(j * 2.094 + Math.random()) * r, Math.sin(j * 2.094 + Math.random()) * r])}); }
+    boom = {x: GX(x), y: GY(y), t: 0}; shake = 16; flash = Math.max(flash, .8);
+  }
+  busy = {kind: 'burst', t: 0, rt: 0, back: false, cleared: false}; crash(.9, 1500, .7); crash(.6, 5500, .4); thud(1); buzz([60, 30, 100]);
+  [0, 30, 70, 120, 180, 250, 330, 430, 560].forEach(ms => setTimeout(() => tone(2200 + Math.random() * 3200, 1500 + Math.random() * 1500, .25, .11, 'triangle'), ms));
+  statusEl.textContent = 'The jar broke and spilled ' + fmt(spillTok) + ' tokens. A new one is on the counter.';
 }
 function stepBusy(dt) {
   const b = busy; b.t += dt * (reduced ? 2.5 : 1);
+  if (b.kind === 'burst') {
+    if (!b.cleared && (!reduced || b.t >= .6)) { b.cleared = true; emptyJar(); clearPile(); cracks.length = 0; crackN = 0; }
+    if (!reduced && !b.back && b.t >= 1.06) { b.back = true; thud(.8); buzz(18); jarSp.v += 8; shake = 4; }      // the new jar lands
+    if (b.t >= (reduced ? .7 : 1.3)) busy = null; return; }
   if (b.kind === 'tamp') { if (!b.done && b.t >= .62) { b.done = true; commitTamp(b.m, b.k); } if (b.t >= 1.15) busy = null; return; }
   if (b.t > .45 && b.t < .9 && !reduced) {
     const want = Math.floor((b.t - .45) / .45 * b.sample.length);
@@ -679,7 +783,7 @@ function line() {
   const list = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
   const pct = shownTok() / CAP * 100;
   let t = 'I poured ' + list + ' into a 1M-token context window.';
-  t += spillTok > 0 ? ' It didn’t fit.' : ' It’s ' + (pct < 1 ? 'less than 1' : Math.round(pct)) + '% full.';
+  t += broke ? ' The jar broke.' : spillTok > 0 ? ' It didn’t fit.' : ' It’s ' + (pct < 1 ? 'less than 1' : Math.round(pct)) + '% full.';
   if (tamps) t += ' Tamped it down ' + (tamps === 1 ? 'once' : tamps === 2 ? 'twice' : tamps + ' times') + '.';
   return t + '\n' + URL_SHARE;
 }
@@ -707,7 +811,10 @@ function receiptLines() {
 function fitText(c, t, x, y, maxW, size, font) { c.font = size + 'px ' + font; const w = c.measureText(t).width; if (w > maxW) c.font = (size * maxW / w) + 'px ' + font; c.fillText(t, x, y); }
 
 function jarPose() {
-  const b = busy; let rot = 0, lift = 0, alpha = 1, sq = 1, ty = null;
+  const b = busy; let rot = 0, lift = 0, alpha = 1, sq = 1, ty = null, gone = false;
+  // without motion the cracked jar and what it held fade and a clean jar is left standing; with it, a new jar is set down from under the awning
+  if (b && b.kind === 'burst' && reduced) alpha = b.cleared ? 1 : 1 - clamp(b.t / .6, 0, 1);
+  else if (b && b.kind === 'burst') { gone = b.t < .8; const u = clamp((b.t - .8) / .26, 0, 1); lift = (GY(578) - L.fascia - 13) / L.kj * (1 - u * u); }
   if (b && b.kind === 'tip' && !reduced) {
     const e = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     if (b.t < .45) { const f = e(b.t / .45); rot = Math.PI * f; lift = 30 * f; }
@@ -719,13 +826,15 @@ function jarPose() {
     if (!b.done) sq = b.t < .3 ? 1 : 1 - (1 - b.k / b.m) * (1 - Math.pow(1 - (b.t - .3) / .32, 3));
     ty = b.t < .3 ? -40 + (IBOT - b.m * CY + 28) * Math.pow(b.t / .3, 2) : b.t < .62 ? IBOT - b.m * CY * sq - 12 : IBOT - b.k * CY - 12 - (IBOT - b.k * CY + 28) * Math.pow((b.t - .62) / .53, 2);
   }
-  return {rot, lift, alpha, sq, ty};
+  return {rot, lift, alpha, sq, ty, gone};
 }
 // the flat jar, used only when WebGL is off
 function drawJar() {
   const {rot, lift, alpha, sq, ty} = pose;
-  ctx.fillStyle = C.counterEdge; ctx.beginPath(); ctx.ellipse(140, 581, 128 - lift * .5, 9 - lift * .05, 0, 0, 6.2832); ctx.fill();
-  ctx.save(); ctx.translate(140, 353 - lift); ctx.rotate(rot); ctx.translate(-140, -353);
+  if (pose.gone) return;
+  if (lift < 60) { ctx.fillStyle = C.counterEdge; ctx.beginPath(); ctx.ellipse(140, 581, 128 - lift * .5, 9 - lift * .05, 0, 0, 6.2832); ctx.fill(); }
+  ctx.save(); if (lift > 30) { ctx.beginPath(); ctx.rect(-600, (L.fascia + 13 - L.gy) / L.kj, 1500, 1500); ctx.clip(); }      // a jar being set down comes out from under the awning
+  ctx.translate(140, 353 - lift); ctx.rotate(rot); ctx.translate(-140, -353);
   ctx.fillStyle = 'rgba(255,233,176,.42)'; ctx.fill(JAR);
   if (filled || alpha < 1) {
     ctx.globalAlpha = alpha;
@@ -742,8 +851,8 @@ function drawJar() {
   if (cur >= 0) ctx.fill();
   if (ty !== null) {
     ctx.save(); ctx.beginPath(); ctx.rect(0, (L.fascia + 13 - L.gy) / L.kj, 280, 600); ctx.clip();
-    ctx.fillStyle = C.burlapDark; ctx.fillRect(134, -400, 12, ty + 400);
-    ctx.fillStyle = C.burlap; rr(ctx, 37, ty, 206, 12, 4); ctx.fill(); ctx.strokeStyle = C.burlapDark; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = C.enamel; ctx.fillRect(135, -400, 10, ty + 400); rr(ctx, 36, ty - 4, 208, 16, 4.5); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.3)'; rr(ctx, 43, ty - 2, 194, 2.4, 1.2); ctx.fill();
     ctx.restore();
   }
   ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 3.5; ctx.stroke(JAR);
@@ -760,20 +869,43 @@ function drawLoose2D() {
       ctx.moveTo(g.x + r * k, g.y); ctx.arc(g.x, g.y, r * k, 0, 6.2832); }
     if (cur >= 0) ctx.fill(); };
   for (let ci = 1; ci <= 7; ci++) { let any = false;
-    for (const m of mound) if (m.ci === ci) { if (!any) { any = true; ctx.fillStyle = ITEMS[ci - 1].color; ctx.beginPath(); } const x = mX(m), y = mY(m); ctx.moveTo(x + 1.6 * k, y); ctx.arc(x, y, 1.6 * k, 0, 6.2832); }
+    for (const m of mound) if (m.ci === ci) { if (!any) { any = true; ctx.fillStyle = ITEMS[ci - 1].color; ctx.beginPath(); } const x = mX(m), y = mY(m); ctx.moveTo(x + 1.9 * k, y); ctx.arc(x, y, 1.9 * k, 0, 6.2832); }
     if (any) ctx.fill(); }
   if (loose.length) { ctx.fillStyle = INKDOT; ctx.beginPath(); for (let i = 0; i < loose.length; i++) { const g = loose[i]; if (g.rest > 0) continue; ctx.moveTo(g.x + 2.1 * k, g.y); ctx.arc(g.x, g.y, 2.1 * k, 0, 6.2832); } ctx.fill(); }
   dots(loose, 1.5, g => g.rest <= .9); dots(fly, 1.5, () => true);
   ctx.globalAlpha = .45; dots(loose, 1.4, g => g.rest > .9); ctx.globalAlpha = 1;
 }
 function drawScoop() {
-  ctx.save(); ctx.translate(200, 128); ctx.rotate((-28 - 20 * scoop.p) * Math.PI / 180); ctx.scale(-1, 1);
+  ctx.save(); ctx.translate(scp.x, scp.y); ctx.rotate(scp.r * Math.PI / 180); ctx.scale(-1, 1);
   ctx.fillStyle = C.enamel; rr(ctx, -76, -6, 42, 9, 4.5); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.3)'; rr(ctx, -72, -5, 34, 2.4, 1.2); ctx.fill();
   ctx.beginPath(); ctx.moveTo(-38, -15); ctx.lineTo(30, -19); ctx.quadraticCurveTo(46, -2, 30, 15); ctx.lineTo(-38, 11); ctx.closePath();
   ctx.fillStyle = C.cream; ctx.fill(); ctx.strokeStyle = C.enamel; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
-  if (scoopCi && scoopA > .02) { ctx.globalAlpha = scoopA; ctx.beginPath(); ctx.moveTo(-30, -9); ctx.lineTo(26, -12); ctx.quadraticCurveTo(36, -2, 26, 8); ctx.lineTo(-30, 5); ctx.closePath(); ctx.fillStyle = ITEMS[scoopCi - 1].color; ctx.fill(); ctx.globalAlpha = 1; }
+  if (scoopCi && scoopA > .02) { const xc = 36 - 68 * scoopA;      // the load lies toward the nose and shrinks as it pours out
+    ctx.beginPath(); ctx.moveTo(xc + 7, -20); ctx.lineTo(40, -20); ctx.lineTo(40, 20); ctx.lineTo(xc - 7, 20); ctx.closePath(); ctx.clip();
+    ctx.beginPath(); ctx.moveTo(-30, -9); ctx.lineTo(26, -12); ctx.quadraticCurveTo(36, -2, 26, 8); ctx.lineTo(-30, 5); ctx.closePath(); ctx.fillStyle = ITEMS[scoopCi - 1].color; ctx.fill();
+    ctx.clip(); const hp = heaps[scoopCi - 1]; ctx.drawImage(hp, -44, -24, 62.4, 36); ctx.drawImage(hp, -6, -24, 62.4, 36); }      // the same beads as the sack's heap
   ctx.restore();
+}
+function drawCracks(now) {
+  if (!cracks.length || pose.gone) return;
+  ctx.save(); if (busy && busy.kind === 'burst') ctx.globalAlpha = pose.alpha; ctx.translate(140, 353 - pose.lift); ctx.rotate(pose.rot); ctx.translate(0, 225); ctx.scale(1 + jarSp.p * .02, 1 - jarSp.p * .03); ctx.translate(-140, -578);
+  ctx.clip(JAR); ctx.lineJoin = ctx.lineCap = 'round';
+  for (let pass = 0; pass < 2; pass++) { const o = pass ? 0 : 1.2; ctx.beginPath();      // a dark edge under a bright line, so a crack reads on glass and on grain
+    for (const c of cracks) { const n = c.p.length / 2 - 1, m = reduced ? n : Math.min(n, Math.floor((now - c.t0) / 22)); if (m < 1) continue;
+      ctx.moveTo(c.p[0] + o, c.p[1] + o); for (let j = 1; j <= m; j++) ctx.lineTo(c.p[j * 2] + o, c.p[j * 2 + 1] + o); }
+    ctx.strokeStyle = pass ? 'rgba(255,255,255,.92)' : 'rgba(74,38,4,.3)'; ctx.lineWidth = pass ? 1.5 : 1.3; ctx.stroke(); }
+  ctx.restore();
+}
+function drawShards() {
+  if (boom) { const u = boom.t, r = (30 + 300 * (1 - Math.pow(1 - u, 3))) * L.kj;      // the hit: a pale burst and a ring going out from where the glass was struck
+    ctx.globalAlpha = Math.max(0, 1 - u * 3) * .85; ctx.fillStyle = C.cream; ctx.beginPath(); ctx.arc(boom.x, boom.y, r * .8, 0, 6.2832); ctx.fill();
+    ctx.globalAlpha = (1 - u) * (1 - u); ctx.strokeStyle = '#fff'; ctx.lineWidth = (10 * (1 - u) + 1) * L.kj; ctx.beginPath(); ctx.arc(boom.x, boom.y, r, 0, 6.2832); ctx.stroke(); }
+  for (const q of shards) { const c = Math.cos(q.a), sn = Math.sin(q.a);
+    ctx.globalAlpha = Math.min(1, (1 - q.life) / .35); ctx.beginPath();
+    q.p.forEach((v, j) => { const x = q.x + v[0] * c - v[1] * sn, y = q.y + v[0] * sn + v[1] * c; if (j) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath();
+    ctx.fillStyle = 'rgba(255,240,200,.5)'; ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 1.2; ctx.stroke(); }
+  ctx.globalAlpha = 1;
 }
 function drawScale(now) {
   const cx = 322 + L.sdx, cy = 236, R = 54;
@@ -857,15 +989,18 @@ function drawStall(now) {
     for (let j = 0; j < 3; j++) { ctx.moveTo(-12, -5 + j * 5); ctx.lineTo(j === 2 ? 3 : 12, -5 + j * 5); } ctx.stroke(); ctx.restore(); }
   ITEMS.forEach((it, i) => {
     const sh = L.sackH, sq = 1 + squash[i].p * .08, active = pours.some(p => p.it === it), hv = hov[i].p, lf = 5 * hv + tkt[i].p;
-    ctx.save(); ctx.translate(L.sacks[i], L.by); ctx.rotate(L.lean[i] * hv); ctx.scale(L.sackK, L.sackK * sq * (1 + .03 * hv));
-    ctx.drawImage(sack, -32, -sh - 8, 64, sh + 18);
-    ctx.fillStyle = it.color; ctx.beginPath(); ctx.moveTo(-21, -sh); ctx.quadraticCurveTo(0, -sh - 42, 21, -sh); ctx.closePath(); ctx.fill();
-    for (let j = 0; j < 14; j++) { const hsh = hash(i * 31 + j, j), px = ((hsh & 255) / 255 - .5) * 26, py = -sh - 3 - (hsh >> 8 & 255) / 255 * 14 * (1 - Math.abs(px) / 15);
-      ctx.fillStyle = it.shades[1 + (j & 1)]; ctx.beginPath(); ctx.arc(px, py, 1.3, 0, 6.2832); ctx.fill(); }
-    ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.ellipse(-7, -sh - 11, 6, 3, -.5, 0, 6.2832); ctx.fill();
-    ctx.strokeStyle = C.burlapDark; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(0, -sh, 23.5, 5.5, 0, 0, 6.2832); ctx.stroke();
-    ctx.strokeStyle = C.burlapLight; ctx.lineWidth = 2; ctx.stroke();
-    ctx.translate(0, -sh - 14); ctx.rotate(((hash(i, 99) & 255) / 255 - .5) * .12 + wob[i].p * .5 - L.lean[i] * hv); ctx.translate(0, sh + 14);      // the ticket stays upright while its sack leans
+    const [vw, vh, vl] = L.sv[i], f1 = (hash(i, 21) & 255) / 255, f2 = (hash(i, 22) & 255) / 255;
+    ctx.save(); ctx.translate(L.sacks[i], L.by); ctx.rotate(L.lean[i] * hv + vl); ctx.scale(L.sackK, L.sackK * sq * (1 + .03 * hv));
+    ctx.save(); ctx.scale(vw, vh); ctx.drawImage(sack, -32, -sh - 8, 64, sh + 18);
+    // two soft folds, different on every sack
+    ctx.strokeStyle = 'rgba(70,40,5,.17)'; ctx.lineWidth = 1.5; ctx.lineCap = 'round'; ctx.beginPath();
+    let fy = -sh * (.26 + f2 * .2); ctx.moveTo(-22, fy); ctx.quadraticCurveTo(-13, fy + 2, -7 + f1 * 7, fy + 7 + f1 * 3);
+    fy = -sh * (.6 + f1 * .18); ctx.moveTo(22, fy); ctx.quadraticCurveTo(14, fy + 1, 9 - f2 * 8, fy + 6 + f2 * 3); ctx.stroke(); ctx.lineCap = 'butt';
+    ctx.restore(); ctx.translate(0, -sh * (vh - 1)); ctx.save(); ctx.scale(vw, 1);
+    for (let h = 1; h >= 0; h--) { if (!h) ctx.drawImage(heaps[i], -26, -sh - 26, 52, 30);      // back of the rolled rim, the heap, then the front of the rim
+      ctx.strokeStyle = C.burlapDark; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(0, -sh, 23.5, 5.5, 0, h * 3.1416, (h + 1) * 3.1416); ctx.stroke(); ctx.strokeStyle = C.burlapLight; ctx.lineWidth = 2; ctx.stroke(); }
+    ctx.restore();
+    ctx.translate(0, -sh - 14); ctx.rotate(((hash(i, 99) & 255) / 255 - .5) * (L.land ? .12 : .05) + wob[i].p * .5 - L.lean[i] * hv - vl); ctx.translate(0, sh + 14);      // the ticket stays upright while its sack leans
     ctx.strokeStyle = C.ink; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, -sh - 38 - lf); ctx.lineTo(0, -sh - 14); ctx.stroke();
     ctx.translate(0, -lf);
     ctx.fillStyle = active ? C.red : C.cream; rr(ctx, -23, -sh - 76, 46, 39, 2.5); ctx.fill();
@@ -894,21 +1029,26 @@ function frame(now) {
   if (awake <= 0) { if (glOn && !reduced && idleN < 900 && (idleN++ & 1)) { lightT += dtR * 2; drawGL(); } return; }
   idleN = 0; perf(raw); lightT += dtR; heroT += dtR;
   // the overflow moment plays in slow motion, then eases back
-  const dt = dtR * (reduced || heroT > 1.8 || heroT < .14 ? 1 : heroT < .3 ? 1 - .82 * (heroT - .14) / .16 : heroT < 1.1 ? .18 : .18 + .82 * Math.pow((heroT - 1.1) / .7, 2));
+  let dt = dtR * (reduced || heroT > 1.8 || heroT < .14 ? 1 : heroT < .3 ? 1 - .82 * (heroT - .14) / .16 : heroT < 1.1 ? .18 : .18 + .82 * Math.pow((heroT - 1.1) / .7, 2));
+  let hs = 1; if (busy && busy.kind === 'burst' && !reduced) { const r = busy.rt += dtR; hs = r < .06 ? .06 : Math.min(1, .06 + .94 * Math.pow((r - .06) / .3, 2)); dt *= hs; }      // the break holds for a beat, then lets go
   flash *= Math.pow(.12, dtR); hot *= Math.pow(.2, dtR);
   landed = 0; spilled = 0; spillAllow = Math.min(Math.max(40, spillAllow), spillAllow + dt * 300);
   if (busy) stepBusy(dt);
-  stepPours(dt); stepLoose(dt);
+  stepScoop(dt); stepPours(dt); stepLoose(dt);
+  if (crackN > 1 && !busy && (landed || spilled)) { const f = filled / openCells, lim = HOLD[crackN];      // filling a cracked jar: it creaks as the load comes up, then lets go
+    if (f >= lim) burst(crackPt.x, crackPt.y);
+    else if (f > lim - .2 && (creepT -= dtR) <= 0) { creepT = .22; creep(); tone(2600 + Math.random() * 900, 1900, .04, .07, 'triangle'); if (!reduced) jarSp.v += 1.2; statusEl.textContent = 'The cracked glass is creaking.'; } }
   for (let i = dust.length - 1; i >= 0; i--) { const d = dust[i]; d.life += dtR; d.x += d.vx * dtR; d.y += d.vy * dtR; d.vy *= 1 - 2.5 * dtR; if (d.life >= d.max) { dust[i] = dust[dust.length - 1]; dust.pop(); } }
-  for (let i = fly.length - 1; i >= 0; i--) { const q = fly[i]; let dead = false;
-    if (q.arc !== undefined) { const t = q.arc += dtR / .42; if (t >= 1) dead = true; else if (t > 0) { const x1 = GX(182), y1 = GY(122), hy = Math.min(q.y0, y1) - 50 - q.o * 50, u = 1 - t;
-      q.x = u * u * q.x0 + u * t * (q.x0 + x1) + t * t * x1; q.y = u * u * q.y0 + 2 * u * t * hy + t * t * y1; } }
-    else { q.vy += 520 * dtR; q.x += q.vx * dtR; q.y += q.vy * dtR; dead = q.vy > 0 && q.y > q.y0; }
-    if (dead) { fly[i] = fly[fly.length - 1]; fly.pop(); } }
+  for (let i = fly.length - 1; i >= 0; i--) { const q = fly[i]; q.vy += 520 * dtR; q.x += q.vx * dtR; q.y += q.vy * dtR; if (q.vy > 0 && q.y > q.y0) { fly[i] = fly[fly.length - 1]; fly.pop(); } }
+  if (boom && (boom.t += dtR / .34) >= 1) boom = null;
+  for (let i = shards.length - 1, d = dtR * hs; i >= 0; i--) { const q = shards[i]; q.life += d / q.max; q.vy += 1500 * d; q.x += q.vx * d; q.y += q.vy * d; q.a += q.va * d;
+    if (q.y > q.g && q.vy > 0) { if (q.big && !q.hit && Math.random() < .3) tone(3000 + Math.random() * 2600, 2000, .05, .05, 'triangle'); q.hit = true; q.y = q.g; q.vy *= -.3; q.vx *= .6; q.va *= .5; } if (q.life >= 1) { shards[i] = shards[shards.length - 1]; shards.pop(); } }
   if (hovI >= 0 && !reduced && (hopT -= dtR) <= 0) { hopT = .8; const k = L.sackK, y0 = L.by - (L.sackH + 9) * k;
     for (let j = 0; j < 4; j++) fly.push({x: L.sacks[hovI] + (Math.random() - .5) * 26 * k, y: y0, y0, vx: (Math.random() - .5) * 40, vy: -(95 + Math.random() * 80) * Math.sqrt(k), ci: hovI + 1, sh: .85 + Math.random() * .3}); }
   const kN = reduced ? [90, 19] : [110, 12];
-  spring(needle, shownTok() / CAP, kN[0], kN[1], dtR); spring(scoop, pours.length ? 1 : 0, 160, 16, dt); scoopA = reduced ? +!!pours.length : scoopA + ((pours.length ? 1 : 0) - scoopA) * (1 - Math.exp(-dt * 9)); spring(paper, pTarget, 140, 17, dtR); spring(jarSp, 0, 320, 11, dtR);
+  spring(needle, shownTok() / CAP, kN[0], kN[1], dtR); let H = 0; for (const p of pours) H += Math.min(p.hold, 1e6);
+  const fillT = !H ? 0 : reduced ? 1 : Math.max(.1, loadLv * Math.min(1, H / load));
+  spring(scoop, H && !trip ? 1 : 0, 160, 16, dt); scoopA = reduced ? fillT : scoopA + (fillT - scoopA) * (1 - Math.exp(-dt * 25)); spring(paper, pTarget, 140, 17, dtR); spring(jarSp, 0, 320, 11, dtR);
   wob.forEach(o => spring(o, 0, 130, 7, dtR)); squash.forEach(o => spring(o, 0, 260, 13, dtR)); tkt.forEach(o => spring(o, 0, 230, 13, dtR));
   hov.forEach((o, i) => spring(o, hovI === i ? 1 : 0, 240, 22, dtR));
   const off = [!filled, !filled && !spillTok, false];
@@ -919,7 +1059,7 @@ function frame(now) {
     if (sheen[i] < 1) sheen[i] += dtR / .7; if (gest[i] < 2) gest[i] += dtR; });
   for (let i = slips.length - 1; i >= 0; i--) if ((slips[i].t += dtR / .9) >= 1) slips.splice(i, 1);
   if (hovI >= 0) chalkPred = predict(ITEMS[hovI]);
-  chalkA += ((hovI >= 0 || now < chalkUntil ? 1 : 0) - chalkA) * Math.min(1, dtR * 13);
+  chalkA += ((hovI >= 0 || now < chalkUntil || pours.some(p => !p.go) ? 1 : 0) - chalkA) * Math.min(1, dtR * 13);
   if (!reduced && introT < 1.3) { const was = introT; introT += dtR; glint = -.3 + introT / .95 * 1.6;      // the opening: a glint, a row of hops, a twitch
     ITEMS.forEach((_, i) => { const at = .18 + i * .07; if (was < at && introT >= at) { squash[i].v -= 2.2; wob[i].v += i % 2 ? 3 : -3; tkt[i].v += 55; } });
     if (was < .72 && introT >= .72) needle.v += .8; } else glint = -9;
@@ -942,11 +1082,13 @@ function frame(now) {
   if (glOn) { drawGL(); ctx.clearRect(0, 0, cv.width, cv.height); } else ctx.drawImage(bg, 0, 0);
   ctx.setTransform(s * dpr, 0, 0, s * dpr, shx * s * dpr, shy * s * dpr);
   ctx.save(); ctx.translate(L.gx, L.gy); ctx.scale(L.kj, L.kj);
-  if (!glOn) drawJar(); drawScoop(); pTarget = drawScale(now); drawChalk();
+  if (!glOn) drawJar(); drawCracks(now); pTarget = drawScale(now); drawChalk();
   ctx.restore();
   if (!glOn) drawLoose2D();
   drawStall(now);
-  const moving = pouring || busy || loose.length || fly.length || dust.length || slips.length || hovI >= 0 || shake > .3 || flash > .01 || heroT < 1.85 || (!reduced && introT < 1.3) ||
+  ctx.save(); ctx.translate(L.gx, L.gy); ctx.scale(L.kj, L.kj); drawScoop(); ctx.restore();      // the scoop travels over the sacks
+  drawShards();
+  const moving = pouring || busy || trip || shards.length || boom || loose.length || fly.length || dust.length || slips.length || hovI >= 0 || shake > .3 || flash > .01 || heroT < 1.85 || (!reduced && introT < 1.3) ||
     (!everTapped && !reduced) || now - copiedAt < 1700 || now < chalkUntil || chalkA > .02 || sheen.some(v => v < 1) || gest.some(v => v < 1) || tagDim.some((v, i) => Math.abs(v - (ctrlBtns[i].dim ? 1 : 0)) > .01) ||
     live([needle, scoop, jarSp]) || (scoopA > .02 && scoopA < .98) || Math.abs(paper.v) > .5 || Math.abs(paper.p - pTarget) > .5 || live(wob) || live(squash) || live(tkt) || live(hov) || live(press) || live(tagH) || live(tagX);
   awake = moving ? 90 : awake - 1;
@@ -968,7 +1110,7 @@ addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
   const k = e.key.toLowerCase(), n = parseInt(k, 10);
   if (n >= 1 && n <= 7) { first(); pour(ITEMS[n - 1]); }
-  else if (k === 't') { first(); ctrlDo(0); } else if (k === 'e') { first(); ctrlDo(1); } else if (k === 'c') { first(); ctrlDo(2); } else if (k === 'm') { first(); toggleMute(); } else return;
+  else if (k === 't') { first(); ctrlDo(0); } else if (k === 'e') { first(); ctrlDo(1); } else if (k === 'c') { first(); ctrlDo(2); } else if (k === 'm') { first(); toggleMute(); } else if (k === 'b') { first(); tapJar(); } else return;
   wake();
 });
 addEventListener('resize', layout);
